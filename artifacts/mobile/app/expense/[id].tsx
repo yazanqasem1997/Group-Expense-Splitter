@@ -43,6 +43,7 @@ export default function ExpenseDetailScreen() {
   const [profileMemberId, setProfileMemberId] = useState<string | null>(null);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [showComments, setShowComments] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const commentRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => {
@@ -128,6 +129,37 @@ export default function ExpenseDetailScreen() {
       ...log,
     ];
   })();
+
+  // One plain sentence per change, newest first.
+  const historyLines = [...effectiveAuditLog].reverse().flatMap((entry: AuditEntry) => {
+    const member = getMemberById(entry.changedBy);
+    const base = {
+      who: entry.changedBy === currentUser.id ? "You" : member?.name ?? "Former member",
+      avatarName: member?.name ?? "?",
+      avatarColor: member?.avatarColor ?? "#ccc",
+      photo: member?.photo,
+      at: entry.changedAt,
+    };
+    if (entry.action === "created") {
+      const amount = entry.creationSnapshot?.amount ?? expense.amount;
+      const currency = entry.creationSnapshot?.currency ?? expense.currency;
+      return [{ ...base, key: entry.id, text: `added this expense · ${formatAmount(amount, currency)}`, before: undefined as string | undefined, after: undefined as string | undefined }];
+    }
+    if (entry.action === "deleted") {
+      return [{ ...base, key: entry.id, text: "deleted this expense", before: undefined, after: undefined }];
+    }
+    const changes = entry.fieldChanges ?? [];
+    if (changes.length === 0) return [{ ...base, key: entry.id, text: "edited this expense", before: undefined, after: undefined }];
+    return changes.map((fc, i) => fc.field === "splits"
+      ? { ...base, key: `${entry.id}_${i}`, text: "changed who owes what", before: undefined, after: undefined }
+      : {
+          ...base,
+          key: `${entry.id}_${i}`,
+          text: `changed the ${fmtFieldName(fc.field).toLowerCase()}`,
+          before: fmtAuditValue(fc.field, fc.oldValue) || "not set",
+          after: fmtAuditValue(fc.field, fc.newValue) || "not set",
+        });
+  });
 
   function handleDelete() {
     showAlert("Delete Expense", "Are you sure you want to delete this expense?", [
@@ -364,163 +396,34 @@ export default function ExpenseDetailScreen() {
             })}
           </View>
 
-          {/* ── Change History ───────────────────────────────────────── */}
-          <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>Change History</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            snapToInterval={AUDIT_CARD_WIDTH + AUDIT_CARD_GAP}
-            decelerationRate="fast"
-            contentContainerStyle={styles.auditCarousel}
-          >
-            {[...effectiveAuditLog].reverse().map((entry: AuditEntry) => {
-              const who = getMemberById(entry.changedBy);
-              const isMe = entry.changedBy === currentUser.id;
-              const actionColor =
-                entry.action === "created" ? colors.success
-                  : entry.action === "deleted" ? colors.danger
-                  : colors.primary;
-              const actionBg =
-                entry.action === "created" ? colors.successLight
-                  : entry.action === "deleted" ? colors.dangerLight
-                  : colors.primaryLight;
-
-              return (
-                <View
-                  key={entry.id}
-                    style={[
-                      styles.auditCard,
-                      { backgroundColor: colors.surface, width: AUDIT_CARD_WIDTH },
-                    ]}
-                >
-                  <View style={styles.auditTop}>
-                    <Avatar
-                      name={who?.name ?? "?"}
-                      color={who?.avatarColor ?? "#ccc"}
-                      size={32}
-                      imageUri={who?.photo}
-                    />
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.auditTitle, { color: colors.text }]}>
-                        <Text style={{ fontFamily: "Inter_600SemiBold" }}>
-                          {isMe ? "You" : who?.name ?? "Former member"}
-                        </Text>
-                        {entry.action === "created"
-                          ? " created this expense"
-                          : entry.action === "updated"
-                          ? " edited this expense"
-                          : " deleted this expense"}
-                      </Text>
-                      <Text style={[styles.auditTime, { color: colors.textTertiary }]}>
-                        {formatDate(entry.changedAt)}
-                      </Text>
-                    </View>
-                    <View style={[styles.auditActionBadge, { backgroundColor: actionBg }]}>
-                      <Text style={[styles.auditActionText, { color: actionColor }]}>
-                        {entry.action}
-                      </Text>
-                    </View>
-                  </View>
-
-                  {/* Creation snapshot */}
-                  {entry.action === "created" && (() => {
-                    const creation = entry.creationSnapshot;
-                    const creationAmount = creation?.amount ?? expense.amount;
-                    const creationCurrency = creation?.currency ?? expense.currency;
-                    const creationPayerId = creation?.paidById ?? expense.paidById;
-                    const creationSplitType = creation?.splitType ?? expense.splitType;
-                    const creationSplits = creation?.splits ?? expense.splits;
-                    const payerM = getMemberById(creationPayerId);
-                    const involvedNames = creationSplits
-                      .map(s => {
-                        const m = getMemberById(s.memberId);
-                        return m ? (m.isCurrentUser ? "You" : m.name) : null;
-                      })
-                      .filter(Boolean);
-                    return (
-                      <View style={[styles.creationDetails, { backgroundColor: colors.background, borderColor: colors.border }]}>
-                        <View style={styles.creationRow}>
-                          <Text style={[styles.creationKey, { color: colors.textTertiary }]}>Amount</Text>
-                          <Text style={[styles.creationVal, { color: colors.text }]}>
-                            {formatAmount(creationAmount, creationCurrency)}
-                          </Text>
-                        </View>
-                        <View style={styles.creationRow}>
-                          <Text style={[styles.creationKey, { color: colors.textTertiary }]}>Paid by</Text>
-                          <Text style={[styles.creationVal, { color: colors.text }]}>
-                            {payerM ? (payerM.isCurrentUser ? "You" : payerM.name) : "Unknown"}
-                          </Text>
-                        </View>
-                        <View style={styles.creationRow}>
-                          <Text style={[styles.creationKey, { color: colors.textTertiary }]}>Split</Text>
-                          <Text style={[styles.creationVal, { color: colors.text }]}>
-                            {creationSplitType.charAt(0).toUpperCase() + creationSplitType.slice(1)}
-                            {" · "}{involvedNames.length} {involvedNames.length === 1 ? "person" : "people"}
-                          </Text>
-                        </View>
-                        <View style={[styles.creationRow, { alignItems: "flex-start" }]}>
-                          <Text style={[styles.creationKey, { color: colors.textTertiary }]}>Involved</Text>
-                          <Text style={[styles.creationVal, { color: colors.text, flex: 2 }]} numberOfLines={3}>
-                            {involvedNames.length > 0 ? involvedNames.join(", ") : "None recorded"}
-                          </Text>
-                        </View>
-                        {creationSplits.map((sp, si) => {
-                          const m = getMemberById(sp.memberId);
-                          if (!m) return null;
-                          return (
-                            <View key={si} style={[styles.creationShareRow, { borderTopColor: colors.border }]}>
-                              <Text style={[styles.creationShareName, { color: colors.textSecondary }]}>
-                                {m.isCurrentUser ? "You" : m.name}
-                              </Text>
-                              <Text style={[styles.creationShareAmt, { color: colors.textSecondary }]}>
-                                {formatAmount(sp.amount, creationCurrency)}
-                              </Text>
-                            </View>
-                          );
-                        })}
-                      </View>
-                    );
-                  })()}
-
-                  {/* Field changes */}
-                  {(entry.fieldChanges ?? []).map((fc, i) => fc.field === "splits" ? (
-                    <View key={i} style={styles.auditFieldChange}>
-                      <Text style={[styles.auditChangeField, { color: colors.text }]}>Who owes what</Text>
-                      {splitDiffRows(fc.oldValue, fc.newValue).map(row => (
-                        <View key={row.name} style={{ flexDirection: "row", alignItems: "center", paddingVertical: 3 }}>
-                          <Text style={[styles.auditValue, { color: colors.text, flex: 1 }]} numberOfLines={1}>{row.name}</Text>
-                          <Text style={[styles.auditValue, { color: colors.textSecondary }]}>{row.before ?? "new"}</Text>
-                          <Feather name="arrow-right" size={12} color={colors.textTertiary} style={{ marginHorizontal: 6 }} />
-                          <Text style={[styles.auditValue, { color: row.before === row.after ? colors.textSecondary : colors.text, fontWeight: row.before === row.after ? "400" : "700" }]}>{row.after ?? "removed"}</Text>
-                        </View>
-                      ))}
-                    </View>
-                  ) : (
-                    <View key={i} style={styles.auditFieldChange}>
-                      <Text style={[styles.auditChangeField, { color: colors.text }]}>
-                        {fmtFieldName(fc.field)}
-                      </Text>
-                      <View style={styles.auditValueColumns}>
-                        <View style={styles.auditValueColumn}>
-                          <Text style={[styles.auditValueLabel, { color: colors.negative }]}>Before</Text>
-                          <Text style={[styles.auditValue, { color: colors.textSecondary }]}>
-                            {fmtAuditValue(fc.field, fc.oldValue) || "Not set"}
-                          </Text>
-                        </View>
-                        <Feather name="arrow-right" size={14} color={colors.textTertiary} style={styles.auditValueArrow} />
-                        <View style={styles.auditValueColumn}>
-                          <Text style={[styles.auditValueLabel, { color: colors.positive }]}>After</Text>
-                          <Text style={[styles.auditValue, { color: colors.text }]}>
-                            {fmtAuditValue(fc.field, fc.newValue) || "Not set"}
-                          </Text>
-                        </View>
-                      </View>
-                    </View>
-                  ))}
+          {/* Change history: one row, opens the sheet */}
+          {(() => {
+            const latest = historyLines[0];
+            return (
+              <Pressable
+                onPress={() => setShowHistory(true)}
+                style={({ pressed }) => [styles.commentsRow, { backgroundColor: colors.surfaceElevated, borderColor: colors.border, opacity: pressed ? 0.85 : 1, marginBottom: 10 }]}
+                accessibilityRole="button"
+                accessibilityLabel="Open change history"
+              >
+                <Feather name="clock" size={18} color={colors.primary} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={{ fontSize: 14, fontFamily: "Inter_600SemiBold", color: colors.text }}>Change history</Text>
+                  {latest ? (
+                    <Text style={{ fontSize: 12, color: colors.textSecondary }} numberOfLines={1}>
+                      {latest.who} {latest.text} · {timeAgo(latest.at)}
+                    </Text>
+                  ) : null}
                 </View>
-              );
-            })}
-          </ScrollView>
+                {historyLines.length > 0 ? (
+                  <View style={{ backgroundColor: colors.primaryLight, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 2 }}>
+                    <Text style={{ fontSize: 12, fontFamily: "Inter_700Bold", color: colors.primary }}>{historyLines.length}</Text>
+                  </View>
+                ) : null}
+                <Feather name="chevron-right" size={18} color={colors.textTertiary} />
+              </Pressable>
+            );
+          })()}
 
           {/* Comments: one row, opens the sheet */}
         <Pressable
@@ -541,6 +444,38 @@ export default function ExpenseDetailScreen() {
         </ScrollView>
 
         </KeyboardAvoidingView>
+
+      <Modal visible={showHistory} transparent animationType="slide" onRequestClose={() => setShowHistory(false)}>
+        <View style={{ flex: 1, justifyContent: "flex-end" }}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setShowHistory(false)} accessibilityLabel="Close change history" />
+          <View style={[styles.commentsSheet, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <View style={[styles.commentsGrab, { backgroundColor: colors.border }]} />
+            <Text style={{ fontSize: 16, fontFamily: "Inter_700Bold", color: colors.text, paddingHorizontal: 16, paddingTop: 12 }}>Change history</Text>
+            <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 16 }}>
+              {historyLines.map((line, i) => (
+                <View key={line.key} style={{ flexDirection: "row", gap: 10, paddingVertical: 10, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: colors.border }}>
+                  <Avatar name={line.avatarName} color={line.avatarColor} size={28} imageUri={line.photo} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={{ fontSize: 14, color: colors.text, lineHeight: 20 }}>
+                      <Text style={{ fontFamily: "Inter_600SemiBold" }}>{line.who}</Text>
+                      {" "}{line.text}
+                      {line.before !== undefined ? (
+                        <>
+                          {" "}
+                          <Text style={{ color: colors.textTertiary, textDecorationLine: "line-through" }}>{line.before}</Text>
+                          {" "}
+                          <Text style={{ fontFamily: "Inter_700Bold" }}>{line.after}</Text>
+                        </>
+                      ) : null}
+                    </Text>
+                    <Text style={{ fontSize: 12, color: colors.textTertiary, marginTop: 2 }}>{formatDate(line.at)}</Text>
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
 
       <Modal visible={showComments} transparent animationType="slide" onRequestClose={() => setShowComments(false)}>
         <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, justifyContent: "flex-end" }}>
