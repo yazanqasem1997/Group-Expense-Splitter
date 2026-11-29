@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { shortName } from "@/utils/format";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import React, { useRef, useState } from "react";
@@ -365,7 +366,7 @@ export default function RecurringScreen() {
                 <Text style={[styles.dot, { color: colors.textTertiary }]}>·</Text>
                 <Avatar name={payer.name} color={payer.avatarColor} size={14} imageUri={payer.photo} />
                 <Text style={[styles.cardMeta, { color: colors.textSecondary }]}>
-                  {payer.isCurrentUser ? "You" : payer.name.split(" ")[0]}
+                  {payer.isCurrentUser ? "You" : shortName(payer.name)}
                 </Text>
               </>
             )}
@@ -697,7 +698,7 @@ export default function RecurringScreen() {
                   >
                     <Avatar name={m.name} color={m.avatarColor} size={24} />
                     <Text style={[styles.chipText, { color: form.paidById === mid ? colors.primary : colors.textSecondary }]}>
-                      {m.isCurrentUser ? "You" : m.name.split(" ")[0]}
+                      {m.isCurrentUser ? "You" : shortName(m.name)}
                     </Text>
                   </Pressable>
                 );
