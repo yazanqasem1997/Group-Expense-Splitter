@@ -261,6 +261,7 @@ export default function GroupDetailScreen() {
     fromId: string; toId: string; fullAmount: number;
   } | null>(null);
   const [settleAmount, setSettleAmount] = useState("");
+  const settleInputRef = useRef<TextInput>(null);
   const [settleError, setSettleError] = useState("");
   const [settleSubmitting, setSettleSubmitting] = useState(false);
   const [showSettleAllConfirm, setShowSettleAllConfirm] = useState(false);
@@ -1750,18 +1751,13 @@ export default function GroupDetailScreen() {
               const roleText = isMyDebt ? "you pay" : isMyCredit ? "you get" : null;
 
               return (
-                <Pressable
+                <View
                   key={`${debt.fromId}_${debt.toId}`}
                   style={[
                     styles.balanceCard,
                     index > 0 && styles.balancePaymentRowSpaced,
                     { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.shadow },
                   ]}
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    setBalanceDetail({ fromId: debt.fromId, toId: debt.toId, amount: debt.amount });
-                  }}
-                  accessibilityRole="button"
                   accessibilityLabel={`${fromName} pays ${toName} ${formatAmount(debt.amount, group!.currency)}`}
                 >
                   <View style={styles.balanceCardTop}>
@@ -1806,7 +1802,7 @@ export default function GroupDetailScreen() {
                       </Pressable>
                     </View>
                   )}
-                </Pressable>
+                </View>
               );
             })}
           </View>
@@ -2703,87 +2699,53 @@ export default function GroupDetailScreen() {
               };
               return (
               <>
-                {/* Keep the names in their own row so the balance never truncates them. */}
-                <View style={[styles.settlePartyCard, { backgroundColor: colors.inputBg, borderColor: colors.border }]}>
-                  <View style={styles.settlePartyNamesRow}>
-                    <View style={styles.settlePartyNameBlock}>
-                      <Text style={[styles.settlePartyRole, { color: colors.textTertiary }]}>FROM</Text>
-                      <Text style={[styles.settlePartyName, { color: colors.text }]} numberOfLines={2}>
-                        {from?.name ?? "Former member"}
-                      </Text>
-                    </View>
-                    <View style={[styles.settleArrow, { backgroundColor: colors.primaryLight }]}>
-                      <Feather name="arrow-right" size={13} color={colors.primary} />
-                    </View>
-                    <View style={[styles.settlePartyNameBlock, { alignItems: "flex-end" }]}>
-                      <Text style={[styles.settlePartyRole, { color: colors.textTertiary }]}>TO</Text>
-                      <Text style={[styles.settlePartyName, styles.settlePartyNameRight, { color: colors.text }]} numberOfLines={2}>
-                        {to?.name ?? "Former member"}
-                      </Text>
-                    </View>
+                {/* Who pays whom, with the same avatars as the Balances tab. */}
+                <View style={styles.settlePeopleRow}>
+                  <View style={styles.settlePerson}>
+                    <Avatar name={from?.name ?? ""} color={from?.avatarColor ?? colors.primaryLight} size={44} imageUri={from?.photo} />
+                    <Text style={[styles.settlePersonName, { color: colors.text }]} numberOfLines={1}>
+                      {from?.isCurrentUser ? "You" : balanceDisplayName(from)}
+                    </Text>
                   </View>
-                  <View style={[styles.settleBalanceRow, { borderTopColor: colors.border }]}>
-                    <Text style={[styles.settleBalanceLabel, { color: colors.textSecondary }]}>Outstanding balance</Text>
-                    <Text style={[styles.settleFullBalance, { color: colors.text }]}>
-                      {formatAmount(settleModal.fullAmount, group.currency)}
+                  <Feather name="arrow-right" size={18} color={colors.textTertiary} />
+                  <View style={styles.settlePerson}>
+                    <Avatar name={to?.name ?? ""} color={to?.avatarColor ?? colors.primaryLight} size={44} imageUri={to?.photo} />
+                    <Text style={[styles.settlePersonName, { color: colors.text }]} numberOfLines={1}>
+                      {to?.isCurrentUser ? "You" : balanceDisplayName(to)}
                     </Text>
                   </View>
                 </View>
 
-                {/* Large editable amount */}
+                {/* Amount, pre-filled with the full balance; tap to change it. */}
                 <Text style={[styles.settleSheetLabel, { color: colors.textSecondary }]}>Amount paid</Text>
-                <View style={[
-                  styles.settleAmtRow,
-                  { borderColor: settleError ? colors.danger : isFull ? colors.success : isPartial ? colors.warning : colors.border, backgroundColor: colors.inputBg },
-                ]}>
+                <Pressable
+                  onPress={() => settleInputRef.current?.focus()}
+                  style={[
+                    styles.settleAmtRow,
+                    { borderColor: settleError ? colors.danger : colors.teal, backgroundColor: colors.inputBg },
+                  ]}
+                >
                   <Text style={[styles.settleAmtSymbol, { color: colors.textTertiary }]}>
                     {group.currency}
                   </Text>
                   <TextInput
+                    ref={settleInputRef}
                     style={[styles.settleAmtInput, { color: colors.text }]}
                     value={settleAmount}
                     onChangeText={t => { setSettleAmount(t); if (settleError) setSettleError(""); }}
                     keyboardType="decimal-pad"
                     selectTextOnFocus
+                    accessibilityLabel="Amount paid, editable"
                   />
-                </View>
-
-                {/* Quick-fraction chips */}
-                <View style={styles.settleFractionRow}>
-                  {([["¼", 0.25], ["½", 0.5], ["¾", 0.75]] as [string, number][]).map(([label, frac]) => {
-                    const chipAmt = settleModal.fullAmount * frac;
-                    const active = Math.abs(validAmt - chipAmt) < 0.01;
-                    return (
-                      <Pressable
-                        key={label}
-                        onPress={() => setFraction(frac)}
-                        style={[styles.settleFracChip, {
-                          backgroundColor: active ? colors.primaryLight : colors.inputBg,
-                          borderColor: active ? colors.primary : colors.border,
-                        }]}
-                      >
-                        <Text style={[styles.settleFracChipText, { color: active ? colors.primary : colors.textSecondary }]}>
-                          {label}
-                        </Text>
-                        <Text style={[styles.settleFracAmt, { color: active ? colors.primary : colors.textTertiary }]}>
-                          {formatAmount(chipAmt, group.currency)}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                  <Pressable
-                    onPress={() => setFraction(1)}
-                    style={[styles.settleFracChip, {
-                      backgroundColor: isFull ? colors.primaryLight : colors.inputBg,
-                      borderColor: isFull ? colors.primary : colors.border,
-                    }]}
-                  >
-                    <Text style={[styles.settleFracChipText, { color: isFull ? colors.primary : colors.textSecondary }]}>Full</Text>
-                    <Text style={[styles.settleFracAmt, { color: isFull ? colors.primary : colors.textTertiary }]}>
-                      {formatAmount(settleModal.fullAmount, group.currency)}
+                  <Feather name="edit-2" size={18} color={colors.teal} />
+                </Pressable>
+                {isPartial ? (
+                  <Pressable onPress={() => setFraction(1)} hitSlop={8} style={styles.settlePayFullLink}>
+                    <Text style={[styles.settlePayFullText, { color: colors.teal }]}>
+                      Pay full {formatAmount(settleModal.fullAmount, group.currency)}
                     </Text>
                   </Pressable>
-                </View>
+                ) : null}
 
                 {/* Status line */}
                 {settleError ? (
@@ -2799,10 +2761,10 @@ export default function GroupDetailScreen() {
                       color: isFull ? colors.success : isPartial ? colors.warning : colors.textTertiary,
                     }]}>
                       {isFull
-                        ? "Settles the balance in full"
+                        ? "Full balance · tap the amount to pay part"
                         : isPartial
                         ? `${formatAmount(remaining, group.currency)} will remain outstanding`
-                        : "Edit the amount for a partial payment"}
+                        : "Tap the amount to change it"}
                     </Text>
                   </View>
                 )}
@@ -3620,6 +3582,11 @@ const styles = StyleSheet.create({
     alignItems: "center", justifyContent: "center",
   },
   balanceRows: { marginTop: 14 },
+  settlePeopleRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 18, marginBottom: 18 },
+  settlePerson: { alignItems: "center", gap: 6, maxWidth: 120 },
+  settlePersonName: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
+  settlePayFullLink: { alignSelf: "flex-start", marginTop: 8 },
+  settlePayFullText: { fontSize: 13, fontFamily: "Inter_600SemiBold" },
   balanceCard: { borderRadius: 16, borderWidth: 1, padding: 12, gap: 10, shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 3, elevation: 1 },
   balanceCardTop: { flexDirection: "row", alignItems: "center", gap: 10 },
   balanceAvatarPair: { flexDirection: "row", flexShrink: 0 },
