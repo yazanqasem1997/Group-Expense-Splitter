@@ -193,7 +193,58 @@ export function computeGroupDebts(params: {
   const { memberIds, expenses, settlements, groupCurrency, convert, simplify } = params;
   return simplify
     ? simplifyDebtCents(computeNetBalanceCents(memberIds, expenses, settlements, groupCurrency, convert))
-    : computePairwiseDebts(memberIds, expenses, settlements, groupCurrency, convert);
+    : dropSettledMembers(computePairwiseDebts(memberIds, expenses, settlements, groupCurrency, convert));
+}
+
+/**
+ * Pairwise view: someone who is all square overall (e.g. they settled while
+ * Simplify debts was on) should not stay in the loop. If X owes them and they
+ * owe Y, pass the money straight through as X owes Y. Nobody's total changes.
+ */
+export function dropSettledMembers(edges: BalanceEdge[]): BalanceEdge[] {
+  const owed = new Map<string, number>(); // "from|to" -> cents
+  const add = (from: string, to: string, cents: number) => {
+    if (cents <= 0 || from === to) return;
+    const back = `${to}|${from}`;
+    const rev = owed.get(back) ?? 0;
+    if (rev > 0) {
+      const net = Math.min(rev, cents);
+      if (rev - net > 0) owed.set(back, rev - net); else owed.delete(back);
+      cents -= net;
+    }
+    if (cents > 0) owed.set(`${from}|${to}`, (owed.get(`${from}|${to}`) ?? 0) + cents);
+  };
+  edges.forEach(e => add(e.fromId, e.toId, toCents(e.amount)));
+  for (let guard = 0; guard < 200; guard++) {
+    const net = new Map<string, number>();
+    owed.forEach((c, k) => {
+      const [from, to] = k.split("|") as [string, string];
+      net.set(from, (net.get(from) ?? 0) - c);
+      net.set(to, (net.get(to) ?? 0) + c);
+    });
+    let moved = false;
+    for (const [m, n] of net) {
+      if (n !== 0) continue;
+      const ins = [...owed].filter(([k]) => k.endsWith(`|${m}`));
+      const outs = [...owed].filter(([k]) => k.startsWith(`${m}|`));
+      if (!ins.length || !outs.length) continue;
+      const [inKey, inC] = ins[0]!;
+      const [outKey, outC] = outs[0]!;
+      const amt = Math.min(inC, outC);
+      const x = inKey.split("|")[0]!;
+      const y = outKey.split("|")[1]!;
+      if (inC - amt > 0) owed.set(inKey, inC - amt); else owed.delete(inKey);
+      if (outC - amt > 0) owed.set(outKey, outC - amt); else owed.delete(outKey);
+      add(x, y, amt);
+      moved = true;
+      break;
+    }
+    if (!moved) break;
+  }
+  return [...owed].map(([k, c]) => {
+    const [fromId, toId] = k.split("|") as [string, string];
+    return { fromId, toId, amount: c / 100 };
+  });
 }
 
 /**

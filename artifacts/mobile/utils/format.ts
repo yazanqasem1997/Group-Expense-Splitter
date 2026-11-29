@@ -72,11 +72,28 @@ export function formatScheduleDate(dateStr: string): string {
   return `${date.getDate()}-${month}-${date.getFullYear()}`;
 }
 
+/** "Yazan Qasem" -> "Yazan Q". One-word names stay as they are. */
+export function shortName(name: string | null | undefined, fallback = "Someone"): string {
+  const parts = (name ?? "").trim().split(/s+/).filter(Boolean);
+  if (parts.length === 0) return fallback;
+  if (parts.length === 1) return parts[0]!;
+  return `${parts[0]} ${parts[parts.length - 1]![0]!.toUpperCase()}`;
+}
+
+/** Date only, "25 Sep"; earlier years add a short year, "25 Sep 24'". */
+export function shortDate(dateStr: string): string {
+  const d = parseDateValue(dateStr);
+  if (isNaN(d.getTime())) return "";
+  const month = d.toLocaleDateString("en-GB", { month: "short" });
+  const base = `${d.getDate()} ${month}`;
+  return d.getFullYear() === new Date().getFullYear() ? base : `${base} ${String(d.getFullYear()).slice(-2)}'`;
+}
+
 export function formatExpenseDate(
   paymentDate: string | null | undefined,
   createdAt: string,
 ): string {
-  return paymentDate ? formatDate(paymentDate) : timeAgo(createdAt);
+  return shortDate(paymentDate || createdAt);
 }
 
 /**
