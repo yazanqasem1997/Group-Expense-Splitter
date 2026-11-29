@@ -608,8 +608,8 @@ function PaymentFormContent({
           {editing && payment && !bill
 
               ? (payment.fromId === currentUser.id
-                ? `${(friends.find(f => f.id === payment.toId)?.name ?? "They").split(" ")[0].toUpperCase()} OWES YOU`
-                : `YOU OWE ${(friends.find(f => f.id === payment.fromId)?.name ?? "them").split(" ")[0].toUpperCase()}`)
+                ? `${shortName(friends.find(f => f.id === payment.toId)?.name, "They").toUpperCase()} OWES YOU`
+                : `YOU OWE ${shortName(friends.find(f => f.id === payment.fromId)?.name, "them").toUpperCase()}`)
               : showSplit && selectedFriends.length > 1 ? "TOTAL AMOUNT" : "AMOUNT"}
         </Text>
         <View style={styles.amountCard}>
@@ -1464,7 +1464,7 @@ export default function OneOffsScreen() {
     }
     if (p.bill) {
       const payerName = p.bill.paidById === currentUser.id ? "You" : (friendById.get(p.bill.paidById)?.name ?? "Former member");
-      const others = p.bill.participants.filter(id => id !== currentUser.id).map(id => (friendById.get(id)?.name ?? "Former member").split(" ")[0]);
+      const others = p.bill.participants.filter(id => id !== currentUser.id).map(id => shortName(friendById.get(id)?.name, "Former member"));
       metaLine = `${payerName} paid ${money(p.bill.total, p.currency)} · with ${others.join(", ")}`;
     }
     if ((p as any).comments) metaLine += ` · ${(p as any).comments}`;
