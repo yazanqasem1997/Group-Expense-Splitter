@@ -61,6 +61,7 @@ export default function NewGroupScreen() {
   const [name, setName] = useState("");
   const [groupType, setGroupType] = useState<Group["type"]>("friends");
   const [memberQuery, setMemberQuery] = useState("");
+  const nameInputRef = React.useRef<TextInput>(null);
   const pickerScrollRef = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
   const letterY = React.useRef<Record<string, number>>({});
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -288,6 +289,7 @@ export default function NewGroupScreen() {
             borderColor={colors.border}
           />
           <TextInput
+            ref={nameInputRef}
             style={[styles.input, { color: colors.text }]}
             placeholder="e.g. Dubai Trip"
             placeholderTextColor={colors.textTertiary}
@@ -314,7 +316,7 @@ export default function NewGroupScreen() {
           );
           return (
             <Pressable
-              onPress={() => setPickerOpen(true)}
+              onPress={() => { nameInputRef.current?.blur(); Keyboard.dismiss(); setPickerOpen(true); }}
               accessibilityRole="button"
               style={[
                 styles.memberRow,

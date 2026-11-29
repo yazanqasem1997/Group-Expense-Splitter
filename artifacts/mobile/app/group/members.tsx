@@ -1,4 +1,5 @@
 import { showAlert } from "@/hooks/alertStore";
+import { shortName } from "@/utils/format";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { router, useLocalSearchParams } from "expo-router";
@@ -41,7 +42,7 @@ export default function MembersScreen() {
     if (debts.length > 0) {
       showAlert(
         "Settle up first",
-        `${name.split(" ")[0]} still has an open balance in this group. They can be removed once it's settled.`,
+        `${shortName(name)} still has an open balance in this group. They can be removed once it's settled.`,
         [
           { text: "Cancel", style: "cancel" },
           { text: "Go to Balances", onPress: () => router.navigate({ pathname: "/group/[id]", params: { id: groupForAdmin.id, tab: "balances", tabAt: String(Date.now()) } }) },
@@ -49,7 +50,7 @@ export default function MembersScreen() {
       );
       return;
     }
-    showAlert(`Remove ${name.split(" ")[0]}?`, "They'll no longer see this group. Past expenses stay.", [
+    showAlert(`Remove ${shortName(name)}?`, "They'll no longer see this group. Past expenses stay.", [
       { text: "Cancel", style: "cancel" },
       { text: "Remove", style: "destructive", onPress: () => leaveGroupMember(groupForAdmin.id, memberId) },
     ]);
@@ -238,7 +239,7 @@ export default function MembersScreen() {
               key={mid}
               style={({ pressed }) => [
                 styles.memberRow,
-                { backgroundColor: colors.surface, opacity: pressed ? 0.85 : 1 },
+                { backgroundColor: colors.cardBg, borderColor: colors.border, opacity: pressed ? 0.85 : 1 },
                 
               ]}
               onPress={() => {
@@ -275,11 +276,7 @@ export default function MembersScreen() {
                 key={inv.id}
                 style={[
                   styles.memberRow,
-                  { backgroundColor: colors.surface },
-                  idx < pendingInvites.length - 1 && {
-                    borderBottomWidth: StyleSheet.hairlineWidth,
-                    borderBottomColor: colors.border,
-                  },
+                  { backgroundColor: colors.cardBg, borderColor: colors.border },
                 ]}
               >
                 <View style={[styles.pendingAvatar, { borderColor: colors.border, backgroundColor: colors.surface }]}>
@@ -310,7 +307,7 @@ export default function MembersScreen() {
         const owes = debts.filter(d => d.fromId === sm.id).reduce((sum, d) => sum + d.amount, 0);
         const owed = debts.filter(d => d.toId === sm.id).reduce((sum, d) => sum + d.amount, 0);
         const hasDebts = owes > 0.004 || owed > 0.004;
-        const first = sm.name.split(" ")[0];
+        const first = shortName(sm.name);
         return (
           <Modal visible transparent animationType="slide" onRequestClose={() => setSheetMemberId(null)}>
             <View style={{ flex: 1, justifyContent: "flex-end" }}>
@@ -410,7 +407,7 @@ const styles = StyleSheet.create({
     borderRadius: 10, minWidth: 24, alignItems: "center",
   },
   countBadgeText: { fontSize: 12, fontFamily: "Inter_700Bold" },
-  list: { paddingBottom: 20 },
+  list: { paddingHorizontal: 16, paddingBottom: 20 },
   inviteList: { padding: 16, gap: 14 },
   inviteIntro: {
     flexDirection: "row", alignItems: "center", gap: 12,
@@ -442,16 +439,18 @@ const styles = StyleSheet.create({
   sectionLabel: {
     fontSize: 12, fontFamily: "Inter_600SemiBold",
     textTransform: "uppercase", letterSpacing: 0.5,
-    paddingHorizontal: 16, paddingTop: 20, paddingBottom: 8,
+    paddingHorizontal: 4, paddingTop: 20, paddingBottom: 8,
   },
+  // Same card shape and side gaps as expense rows in the group.
   memberRow: {
     borderRadius: 16,
-    marginBottom: 10,
+    borderWidth: 1,
+    marginBottom: 8,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    padding: 14,
     gap: 12,
+    shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.06, shadowRadius: 8, elevation: 2,
   },
   memberInfo: { flex: 1 },
   memberName: { fontSize: 15, fontFamily: "Inter_500Medium" },

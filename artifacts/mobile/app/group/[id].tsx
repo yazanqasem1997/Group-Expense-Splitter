@@ -49,7 +49,7 @@ import { showActionSheet, showAlert } from "@/hooks/alertStore";
 import { getScanUsage, redeemTripPass } from "@workspace/api-client-react";
 import { shareGroupExport } from "@/utils/exportGroup";
 import { useTheme } from "@/hooks/useTheme";
-import { formatDate, formatExpenseDate, timeAgo } from "@/utils/format";
+import { formatDate, formatExpenseDate, shortDate, shortName, timeAgo } from "@/utils/format";
 import {
   dateOnlyInTimeZone,
   dateOnlyToInstant,
@@ -239,6 +239,7 @@ export default function GroupDetailScreen() {
 
 
   const [tab, setTab] = useState<Tab>("expenses");
+  const usedTabAtRef = useRef<string | null>(null);
   // Deep links like "Go to Balances" open the right tab.
   useEffect(() => {
     if (tabParam === "expenses" || tabParam === "balances" || tabParam === "recurring" || tabParam === "charts") setTab(tabParam as Tab);
@@ -284,8 +285,15 @@ export default function GroupDetailScreen() {
     useCallback(() => {
       // Returning from the add-recurring form should keep the recurring tab
       // selected instead of treating the form close as a fresh group visit.
+      // Pick up edits other people made while this screen was closed.
+      void refreshFromServer().catch(() => false);
+      const wantedTab = tabParam === "balances" || tabParam === "recurring" || tabParam === "charts" ? tabParam : null;
       if (preserveTabOnNextFocusRef.current) {
         preserveTabOnNextFocusRef.current = false;
+      } else if (wantedTab && usedTabAtRef.current !== (tabAt ?? "")) {
+        // Opened from a link that asks for a tab (e.g. a reminder opens Balances).
+        usedTabAtRef.current = tabAt ?? "";
+        setTab(wantedTab as Tab);
       } else {
         setTab("expenses");
       }
@@ -294,7 +302,7 @@ export default function GroupDetailScreen() {
       fabScrollY.setValue(0);
 
       return () => {};
-    }, [fabScrollY]),
+    }, [fabScrollY, tabParam, tabAt]), // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const [readBySheetMessage, setReadBySheetMessage] = useState<GroupMessage | null>(null);
@@ -319,7 +327,7 @@ export default function GroupDetailScreen() {
   const [dismissedRatesWarning, setDismissedRatesWarning] = useState(false);
 
   const [profileMemberId, setProfileMemberId] = useState<string | null>(null);
-  const { notifications: groupNotifs, markNotificationRead: markGroupNotifRead } = useApp();
+  const { notifications: groupNotifs, markNotificationRead: markGroupNotifRead, refreshFromServer } = useApp();
   useEffect(() => {
     groupNotifs
       .filter(n => !n.read && n.type === "member_added" && n.groupId === id)
@@ -629,7 +637,7 @@ export default function GroupDetailScreen() {
       const member = getMemberById(memberId);
       return {
         id: memberId,
-        label: member?.isCurrentUser ? "You" : (member?.name?.split(" ")[0] ?? "?"),
+        label: member?.isCurrentUser ? "You" : shortName(member?.name, "?"),
         color: CHART_MEMBER_COLORS[memberIndex % CHART_MEMBER_COLORS.length],
       };
     });
@@ -791,6 +799,7 @@ export default function GroupDetailScreen() {
 
   async function handleRefresh() {
     setRefreshing(true);
+    await refreshFromServer().catch(() => false);
     checkAndAddRecurring();
     await fetchExchangeRates().catch(() => {});
     setRefreshing(false);
@@ -893,20 +902,15 @@ export default function GroupDetailScreen() {
         onPress: () => setShowGroupCurrency(true),
       },
       
-      ...endBtn, ...leaveBtn,
+      ...endBtn,
       {
         text: "Export (CSV or PDF)",
         icon: "download",
         onPress: () => void handleExport(),
       },
-      {
-        text: archiveLabel,
-        icon: group.isArchived ? "inbox" : "archive",
-        onPress: () => {
-          if (group.isArchived) unarchiveGroup(id);
-          else archiveGroup(id);
-        },
-      },
+      // Archiving is gone from this menu; an already archived group can still be restored.
+      ...(group.isArchived ? [{ text: archiveLabel, icon: "inbox", onPress: () => unarchiveGroup(id) }] : []),
+      ...leaveBtn,
       {
         text: "Delete Group",
         icon: "trash-2",
@@ -1462,7 +1466,7 @@ export default function GroupDetailScreen() {
         <CategoryIcon category={expense.category} description={expense.description} size={40} />
         <View style={styles.expenseBody}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "nowrap", minWidth: 0 }}>
-            <Text style={[styles.expenseName, { color: colors.text, flexShrink: 1, minWidth: 0 }]} numberOfLines={1}>
+            <Text style={[styles.expenseName, { color: isInvolved ? colors.text : colors.textSecondary, flexShrink: 1, minWidth: 0 }]} numberOfLines={1}>
               {expense.description}
             </Text>
             {isNewExpense && (
@@ -1481,8 +1485,8 @@ export default function GroupDetailScreen() {
           <View style={styles.expenseMetaRow}>
             <Text style={[styles.expenseMeta, { color: colors.textSecondary }]}>
               {youPaid ? "You" : (
-                <Text style={{ color: colors.primary, fontFamily: "Inter_500Medium" }}>
-                  {payer?.name ?? "Someone"}
+                <Text style={{ color: isInvolved ? colors.primary : colors.textSecondary, fontFamily: "Inter_500Medium" }}>
+                  {shortName(payer?.name)}
                 </Text>
               )}
               {" paid · "}{formatExpenseDate(expense.paymentDate, expense.createdAt)}
@@ -1493,20 +1497,6 @@ export default function GroupDetailScreen() {
               </View>
             )}
           </View>
-          {!isInvolved && (
-            <View
-              style={[
-                styles.notInvolvedPill,
-                {
-                  backgroundColor: `${colors.textSecondary}1A`,
-                  borderColor: `${colors.textSecondary}33`,
-                },
-              ]}
-            >
-              <Feather name="eye-off" size={11} color={colors.textSecondary} />
-              <Text style={[styles.notInvolvedText, { color: colors.textSecondary }]}>Not involved</Text>
-            </View>
-          )}
         </View>
         <View style={styles.expenseRight}>
           {/* declutterRow */ false && expense.currency !== group!.currency && (
@@ -1514,10 +1504,13 @@ export default function GroupDetailScreen() {
               ≈ {formatAmount(convertAmount(expense.amount, expense.currency, group!.currency), group!.currency)}
             </Text>
           )}
+          {!isInvolved && (
+            <Text style={[styles.expenseTotal, { color: colors.textSecondary, fontFamily: "Inter_400Regular" }]}>Not involved</Text>
+          )}
           <AmountText
             amount={expense.amount}
               currency={expense.currency}
-            style={isInvolved && netForMe !== null ? [styles.expenseNet, { color: colors.textTertiary }] : [styles.expenseTotal, { color: isInvolved ? colors.text : colors.warning }]}
+            style={isInvolved && netForMe !== null ? [styles.expenseNet, { color: colors.textTertiary }] : !isInvolved ? [styles.expenseTotal, { color: colors.textSecondary, fontFamily: "Inter_400Regular" }] : [styles.expenseTotal, { color: colors.text }]}
           />
           {isInvolved && netForMe !== null && (
             <Text style={[styles.expenseTotal, { color: netForMe >= 0 ? colors.positive : colors.negative }]}>
@@ -1537,7 +1530,6 @@ export default function GroupDetailScreen() {
   function renderSettlementItem(settlement: Settlement) {
     const from = getMemberById(settlement.fromId);
     const to = getMemberById(settlement.toId);
-    const payerIdentity = from ?? (settlement.fromId === currentUser.id ? currentUser : undefined);
     const isMe = settlement.fromId === currentUser.id || settlement.toId === currentUser.id;
 
     return (
@@ -1573,22 +1565,17 @@ export default function GroupDetailScreen() {
           ], formatAmount(settlement.amount, group!.currency));
         }}
       >
-        {payerIdentity && (
-          <Avatar
-            name={payerIdentity.name}
-            color={payerIdentity.avatarColor}
-            size={40}
-            imageUri={payerIdentity.photo}
-          />
-        )}
+        <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: colors.tealTint, alignItems: "center", justifyContent: "center" }}>
+          <Feather name="check-circle" size={20} color={colors.teal} />
+        </View>
         <View style={styles.expenseBody}>
           <Text style={[styles.expenseName, { color: colors.text }]} numberOfLines={1}>
-            {settlement.fromId === currentUser.id ? "You" : from?.name ?? "Someone"}
+            {settlement.fromId === currentUser.id ? "You" : shortName(from?.name)}
             {" → "}
-            {settlement.toId === currentUser.id ? "you" : to?.name ?? "Someone"}
+            {settlement.toId === currentUser.id ? "you" : shortName(to?.name)}
           </Text>
           <Text style={[styles.expenseMeta, { color: colors.textSecondary }]}>
-            Settlement · {timeAgo(settlement.createdAt)}
+            Settlement · {shortDate(settlement.createdAt)}
           </Text>
         </View>
         <View style={styles.expenseRight}>
@@ -1670,17 +1657,7 @@ export default function GroupDetailScreen() {
 
   // First name, plus last-name initial when another member shares that first name.
   function balanceDisplayName(member?: { id: string; name?: string } | null): string {
-    const full = (member?.name ?? "").trim();
-    if (!full) return "Someone";
-    const parts = full.split(/s+/);
-    const first = parts[0];
-    const clash = (group?.memberIds ?? []).some(mid => {
-      if (mid === member!.id) return false;
-      const other = getMemberById(mid);
-      return !other?.isCurrentUser && (other?.name ?? "").trim().split(/s+/)[0]?.toLowerCase() === first.toLowerCase();
-    });
-    if (!clash || parts.length < 2) return first;
-    return `${first} ${parts[parts.length - 1][0].toUpperCase()}.`;
+    return shortName(member?.name);
   }
 
   function renderBalances() {
@@ -1741,51 +1718,40 @@ export default function GroupDetailScreen() {
               const involvesMe = isMyDebt || isMyCredit;
               const fromName = from?.isCurrentUser ? "You" : balanceDisplayName(from);
               const toName = to?.isCurrentUser ? "You" : balanceDisplayName(to);
-              const amountColor = isMyCredit ? colors.positive : isMyDebt ? colors.negative : colors.text;
-              const roleText = isMyDebt ? "you pay" : isMyCredit ? "you get" : null;
+              const amountColor = isMyCredit ? colors.positive : isMyDebt ? colors.negative : colors.textSecondary;
 
+              // Every card is the same height. Yours show Remind (only when you are owed) and Settle; others say "Not involved".
               return (
                 <View
                   key={`${debt.fromId}_${debt.toId}`}
                   style={[
-                    styles.balanceCard,
+                    styles.balanceCardFixed,
                     index > 0 && styles.balancePaymentRowSpaced,
-                    { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.shadow },
+                    { backgroundColor: colors.surface, borderColor: colors.border },
                   ]}
                   accessibilityLabel={`${fromName} pays ${toName} ${formatAmount(debt.amount, group!.currency)}`}
                 >
-                  <View style={styles.balanceCardTop}>
-                    <View style={styles.balanceAvatarPair}>
-                      <View style={[styles.balanceAvatarRing, { borderColor: colors.surface }]}>
-                        <Avatar name={from?.name ?? ""} color={from?.avatarColor ?? colors.primaryLight} size={28} imageUri={from?.photo} />
-                      </View>
-                      <View style={[styles.balanceAvatarRing, styles.balanceAvatarOverlap, { borderColor: colors.surface }]}>
-                        <Avatar name={to?.name ?? ""} color={to?.avatarColor ?? colors.primaryLight} size={28} imageUri={to?.photo} />
-                      </View>
-                    </View>
-                    <View style={styles.balanceCardNames}>
-                      <Text style={[styles.balanceCardTitle, { color: colors.text }]} numberOfLines={1}>
-                        {fromName} → {toName}
-                      </Text>
-                      {roleText ? (
-                        <Text style={[styles.balanceCardRole, { color: colors.textSecondary }]}>{roleText}</Text>
-                      ) : null}
-                    </View>
-                    <Text style={[styles.balanceCardAmount, { color: amountColor }]} numberOfLines={1}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={[styles.balanceCardTitle, { color: involvesMe ? colors.text : colors.textSecondary }]} numberOfLines={1}>
+                      {fromName} → {toName}
+                    </Text>
+                    <Text style={[styles.balanceCardSub, { color: amountColor }]} numberOfLines={1}>
                       {formatAmount(debt.amount, group!.currency)}
                     </Text>
                   </View>
-                  {involvesMe && (
+                  {involvesMe ? (
                     <View style={styles.balanceCardActions}>
-                      <Pressable
-                        style={[styles.balanceRemindBtn, { backgroundColor: colors.warningLight }]}
-                        onPress={() => openReminderModal(debt.fromId, debt.toId, debt.amount)}
-                        accessibilityRole="button"
-                        accessibilityLabel="Send reminder"
-                      >
-                        <Feather name="bell" size={14} color={colors.warning} />
-                        <Text style={[styles.balanceBtnText, { color: colors.warning }]}>Remind</Text>
-                      </Pressable>
+                      {isMyCredit && (
+                        <Pressable
+                          style={[styles.balanceRemindBtn, { backgroundColor: colors.warningLight }]}
+                          onPress={() => openReminderModal(debt.fromId, debt.toId, debt.amount)}
+                          accessibilityRole="button"
+                          accessibilityLabel="Send reminder"
+                        >
+                          <Feather name="bell" size={14} color={colors.warning} />
+                          <Text style={[styles.balanceBtnText, { color: colors.warning }]}>Remind</Text>
+                        </Pressable>
+                      )}
                       <Pressable
                         style={[styles.balanceSettleBtn, { backgroundColor: colors.teal }]}
                         onPress={() => openSettleModal(debt.fromId, debt.toId, debt.amount)}
@@ -1795,6 +1761,8 @@ export default function GroupDetailScreen() {
                         <Text style={[styles.balanceBtnText, { color: "#fff" }]}>Settle</Text>
                       </Pressable>
                     </View>
+                  ) : (
+                    <Text style={[styles.balanceCardSub, { color: colors.textTertiary }]}>Not involved</Text>
                   )}
                 </View>
               );
@@ -1959,7 +1927,7 @@ export default function GroupDetailScreen() {
 
         <View style={[styles.paymentLegend, { borderBottomColor: colors.border }]}>
           <View style={styles.paymentLegendItem}>
-            <View style={[styles.paymentLegendDot, { backgroundColor: colors.primary }]} />
+            <View style={[styles.paymentLegendDot, { backgroundColor: colors.textSecondary }]} />
             <Text style={[styles.paymentLegendText, { color: colors.textSecondary }]}>Paid</Text>
           </View>
           <View style={styles.paymentLegendItem}>
@@ -1989,7 +1957,7 @@ export default function GroupDetailScreen() {
                   imageUri={member.photo}
                 />
                 <Text style={[styles.contributionName, { color: colors.text }]} numberOfLines={1}>
-                  {member.isCurrentUser ? "You" : member.name.split(" ")[0]}
+                  {member.isCurrentUser ? "You" : shortName(member.name)}
                 </Text>
                 <Text style={[styles.paymentDifference, { color: row.difference > 0 ? colors.positive : row.difference < 0 ? colors.negative : colors.textTertiary }]}>
                   {differenceLabel}
@@ -1998,7 +1966,7 @@ export default function GroupDetailScreen() {
               <View style={styles.paymentBarRow}>
                 <Text style={[styles.paymentBarLabel, { color: colors.textSecondary }]}>Paid</Text>
                 <View style={[styles.memberBarTrack, { backgroundColor: colors.border }]}>
-                  <View style={[styles.memberBarFill, { backgroundColor: colors.primary, width: `${Math.max(paidPct * 100, row.paid > 0 ? 2 : 0)}%` as any }]} />
+                  <View style={[styles.memberBarFill, { backgroundColor: colors.textSecondary, width: `${Math.max(paidPct * 100, row.paid > 0 ? 2 : 0)}%` as any }]} />
                 </View>
                 <Text numberOfLines={1} style={[styles.paymentBarValue, { color: colors.textSecondary }]}>
                   {formatAmount(row.paid, group!.currency)}
@@ -2318,7 +2286,7 @@ export default function GroupDetailScreen() {
                         ]}
                       >
                         <Text style={[styles.scopePillText, { color: active ? "#fff" : colors.textSecondary }]}>
-                          {member.isCurrentUser ? "You" : member.name.split(" ")[0]}
+                          {member.isCurrentUser ? "You" : shortName(member.name)}
                         </Text>
                       </Pressable>
                     );
@@ -2349,7 +2317,7 @@ export default function GroupDetailScreen() {
                   })
                 )}
 
-                <View style={[styles.customItemizationSection, { borderTopColor: colors.border }]}>
+                {/* User-defined items removed from Insights */ false && <View style={[styles.customItemizationSection, { borderTopColor: colors.border }]}>
                   <Text style={[styles.sectionLabel, { color: colors.text }]}>User-defined items</Text>
                   <Text style={[styles.customItemizationHint, { color: colors.textSecondary }]}>
                     Search expense descriptions, then choose where to group the matches.
@@ -2423,7 +2391,7 @@ export default function GroupDetailScreen() {
                       </View>
                     ))
                   )}
-                </View>
+                </View>}
               </View>
 
             </KeyboardAwareScrollViewCompat>
@@ -2545,14 +2513,13 @@ export default function GroupDetailScreen() {
                     <View style={styles.reminderModalHeading}>
                       <Text style={[styles.settleSheetTitle, { color: colors.text }]}>Send reminder</Text>
                       <Text style={[styles.settleSheetSub, { color: colors.textSecondary }]}>
-                        Select one or both ways for {selectedRecipientName}
+                        {shortName(selectedRecipientName)} gets a Split Mate notification
                       </Text>
                     </View>
                   </View>
 
                   <View style={styles.reminderMethodRow}>
                     {([
-                      { value: "email" as const, label: "Email", icon: "mail" as const },
                       { value: "notification" as const, label: "Notification", icon: "bell" as const },
                     ]).map(option => {
                       const selected = reminderMethods.includes(option.value);
@@ -3063,7 +3030,7 @@ export default function GroupDetailScreen() {
 
                   {(isMyDebt || isMyCredit) && (
                     <View style={styles.balanceDetailActions}>
-                      <Pressable
+                      {isMyCredit && <Pressable
                         style={[styles.reminderBtn, { backgroundColor: colors.warningLight }]}
                         onPress={() => {
                           setBalanceDetail(null);
@@ -3073,7 +3040,7 @@ export default function GroupDetailScreen() {
                         accessibilityLabel="Send reminder"
                       >
                         <Feather name="bell" size={14} color={colors.warning} />
-                      </Pressable>
+                      </Pressable>}
                       <Pressable
                         style={[styles.settleBtn, { backgroundColor: colors.primary }]}
                         onPress={() => {
@@ -3591,8 +3558,8 @@ const styles = StyleSheet.create({
   balanceCardRole: { fontSize: 12, fontFamily: "Inter_400Regular", marginTop: 1 },
   balanceCardAmount: { flexShrink: 0, fontSize: 15, fontFamily: "Inter_700Bold", fontVariant: ["tabular-nums"], textAlign: "right" },
   balanceCardActions: { flexDirection: "row", gap: 8 },
-  balanceRemindBtn: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 12 },
-  balanceSettleBtn: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 9, borderRadius: 12 },
+  balanceRemindBtn: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12 },
+  balanceSettleBtn: { alignItems: "center", justifyContent: "center", paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12 },
   balanceBtnText: { fontSize: 13, fontFamily: "Inter_600SemiBold" },
   balancePaymentRow: {
     flexDirection: "row",
@@ -3812,6 +3779,8 @@ const styles = StyleSheet.create({
   settleAllSummaryLabel: { fontSize: 14, fontFamily: "Inter_400Regular" },
   settleAllSummaryValue: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
   settleAllDivider: { height: 1 },
+  balanceCardFixed: { height: 64, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, borderRadius: 14, borderWidth: 1 },
+  balanceCardSub: { fontSize: 13, fontFamily: "Inter_500Medium", marginTop: 2 },
   notInvolvedPill: {
     flexDirection: "row",
     alignItems: "center",
