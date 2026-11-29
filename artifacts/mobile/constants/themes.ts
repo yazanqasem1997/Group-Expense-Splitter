@@ -58,25 +58,25 @@ export const THEME_META: Record<ThemeId, { label: string; lightSwatch: string; d
 export const THEME_ORDER: ThemeId[] = ["ocean", "teal", "violet", "sunset", "forest", "rose"];
 
 const shared = {
-  danger: "#D64545",
-  dangerLight: "#FDF0F0",
+  danger: "#9B2C3C",
+  dangerLight: "#F7E9EC",
   success: "#0D9488",
   successLight: "#E6F7F2",
   warning: "#D48A00",
   warningLight: "#FFF8E1",
   positive: "#0D9488",
-  negative: "#D64545",
+  negative: "#9B2C3C",
 };
 
 const sharedDark = {
-  danger: "#E06060",
-  dangerLight: "#1F0E0E",
+  danger: "#C25B6E",
+  dangerLight: "#2A1217",
   success: "#2DD4BF",
   successLight: "#0A1F19",
   warning: "#F0A500",
   warningLight: "#1A1400",
   positive: "#2DD4BF",
-  negative: "#E06060",
+  negative: "#C25B6E",
 };
 
 export const THEMES: Record<ThemeId, { light: ColorPalette; dark: ColorPalette }> = {
