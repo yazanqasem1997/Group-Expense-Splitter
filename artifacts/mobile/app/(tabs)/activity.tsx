@@ -602,7 +602,7 @@ export default function ActivityScreen() {
         pathname: "/group/[id]",
         params: { id: settlement.groupId, focusId: settlement.id, openPaymentId: settlement.id },
       });
-    } else if (notification.groupId) {
+    } else if (notification.groupId && getGroupById(notification.groupId)) {
       router.push({ pathname: "/group/[id]", params: { id: notification.groupId } });
     }
   }
@@ -610,6 +610,8 @@ export default function ActivityScreen() {
   function renderNotification(notification: AppNotification) {
     const group = notification.groupId ? getGroupById(notification.groupId) : undefined;
     const isNew = !notification.read;
+    // The group this happened in was deleted: keep the record, crossed out.
+    const groupGone = !!notification.groupId && !group && notification.type !== "group_deleted" && !notification.paymentId;
     const notifDate = getPaymentDateParts(notification.createdAt);
     // One-off payment notifications show the payment's own category icon
     // (same icon used on its One-Offs row) instead of a generic type icon.
@@ -653,9 +655,14 @@ export default function ActivityScreen() {
           />
         )}
         <View style={styles.rowBody}>
-          <Text style={[styles.rowTitle, { color: colors.text }]} numberOfLines={1}>{notification.title}</Text>
-          <Text style={[styles.rowMeta, { color: colors.textSecondary }]} numberOfLines={1}>
-            {notification.body || group?.name || "Group update"}
+          <Text
+            style={[styles.rowTitle, { color: groupGone ? colors.textTertiary : colors.text }, groupGone && { textDecorationLine: "line-through" }]}
+            numberOfLines={1}
+          >
+            {notification.title}
+          </Text>
+          <Text style={[styles.rowMeta, { color: groupGone ? colors.danger : colors.textSecondary }]} numberOfLines={1}>
+            {groupGone ? "Group has been deleted" : notification.body || group?.name || "Group update"}
           </Text>
         </View>
         <View style={[styles.rowSepPayment, { backgroundColor: colors.border }]} />
