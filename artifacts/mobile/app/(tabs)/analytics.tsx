@@ -1,4 +1,5 @@
 import { Dimensions as OODims } from "react-native";
+import { shortName } from "@/utils/format";
 const OO_AUDIT_W = Math.min(OODims.get("window").width * 0.82, 320);
 import { ZERO_DECIMAL_CURRENCIES } from "@/utils/splitMath";
 import { splitEquallyFor, splitByPercentagesFor, splitBySharesFor } from "@/utils/splitMath";
@@ -818,7 +819,7 @@ function PaymentFormContent({
               >
                 <Avatar name={member.name} color={member.avatarColor} size={24} imageUri={member.photo} />
                 <Text style={[G.paidByLabel, { color: isPaidBy ? colors.primary : colors.text }]}>
-                  {member.id === currentUser.id ? "You" : member.name.split(" ")[0]}
+                  {member.id === currentUser.id ? "You" : shortName(member.name)}
                 </Text>
               </Pressable>
             );
@@ -944,7 +945,7 @@ function PaymentFormContent({
                       </View>
                       <Avatar name={member.name} color={member.avatarColor} size={32} imageUri={member.photo} />
                       <Text style={[G.splitName, { color: colors.text }]} numberOfLines={1} ellipsizeMode="tail">
-                        {member.id === currentUser.id ? "You" : member.name.split(" ")[0]}
+                        {member.id === currentUser.id ? "You" : shortName(member.name)}
                       </Text>
                     </Pressable>
                     {!isIncluded ? (

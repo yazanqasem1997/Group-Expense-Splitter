@@ -33,7 +33,7 @@ import Animated, {
 import { MonochromeIconTile, categoryIconName } from "@/components/MonochromeIconTile";
 import { AppNotification, CURRENCY_SYMBOLS, Expense, Settlement, getExpensePaidAmounts, useApp } from "@/context/AppContext";
 import { useTheme } from "@/hooks/useTheme";
-import { formatActivityAmount, timeAgo } from "@/utils/format";
+import { formatActivityAmount, shortName, timeAgo } from "@/utils/format";
 import { SortBottomSheet } from "@/components/SortBottomSheet";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -98,6 +98,20 @@ function getActivityItemId(item: ActivityItem): string {
 // Remembered across visits (and remounts) so returning to the tab never jumps to the top.
 let activityScrollY = 0;
 
+// A copy of every expense/payment seen, so when a whole group is deleted its
+// history stays in Activity (crossed out) instead of disappearing.
+const GHOSTS_KEY = "activity:ghosts:v1";
+type Ghosts = { expenses: Expense[]; settlements: Settlement[]; groupNames: Record<string, string> };
+const EMPTY_GHOSTS: Ghosts = { expenses: [], settlements: [], groupNames: {} };
+function mergeById<T extends { id: string; createdAt: string }>(a: T[], b: T[]): T[] {
+  const map = new Map<string, T>();
+  a.forEach(x => map.set(x.id, x));
+  b.forEach(x => map.set(x.id, x));
+  return [...map.values()]
+    .sort((x, y) => new Date(y.createdAt).getTime() - new Date(x.createdAt).getTime())
+    .slice(0, 600);
+}
+
 function activitySortAmount(item: ActivityItem, currentUserId: string): { amount: number; currency: string } | null {
   if (item.type === "notification") return null;
   if (item.type === "expense") {
@@ -131,7 +145,7 @@ export default function ActivityScreen() {
     checkAndSendGroupReminders,
     convertAmount, defaultCurrency,
     notifications, markAllNotificationsRead, markNotificationRead,
-    clearNewActivity, directPayments: _dpAll,
+    clearNewActivity, directPayments: _dpAll, isLoading,
   } = useApp();
   // One-Offs are switched off for launch: keep them out of Activity too.
   const directPayments = [] as typeof _dpAll;
@@ -201,10 +215,16 @@ export default function ActivityScreen() {
     useCallback(() => {
       activityFocusedRef.current = true;
       const y = activityScrollY;
-      const timer = y > 0 ? setTimeout(() => listRef.current?.scrollToOffset({ offset: y, animated: false }), 80) : null;
+      // Rows can re-render after coming back (sync, read state), which can push the
+      // list to the top. Put it back a few times until it sticks.
+      const timers = y > 0
+        ? [60, 250, 600].map(ms => setTimeout(() => {
+            if (activityScrollY === y || activityScrollY < 1) listRef.current?.scrollToOffset({ offset: y, animated: false });
+          }, ms))
+        : [];
       return () => {
         activityFocusedRef.current = false;
-        if (timer) clearTimeout(timer);
+        timers.forEach(clearTimeout);
       };
     }, []),
   );
@@ -217,9 +237,47 @@ export default function ActivityScreen() {
   const isSortActive = sortKey !== "date-newest";
 
   // ── All items ─────────────────────────────────────────────────────────────
+  const [ghosts, setGhosts] = useState<Ghosts>(EMPTY_GHOSTS);
+  const [ghostsLoaded, setGhostsLoaded] = useState(false);
+  useEffect(() => {
+    AsyncStorage.getItem(GHOSTS_KEY)
+      .then(raw => { if (raw) setGhosts(JSON.parse(raw) as Ghosts); })
+      .catch(() => {})
+      .finally(() => setGhostsLoaded(true));
+  }, []);
+  useEffect(() => {
+    if (!ghostsLoaded) return;
+    setGhosts(prev => {
+      const names = { ...prev.groupNames };
+      [...expenses, ...settlements].forEach(x => {
+        const g = x.groupId ? getGroupById(x.groupId) : undefined;
+        if (g) names[g.id] = g.name;
+      });
+      const next: Ghosts = {
+        expenses: mergeById(prev.expenses, expenses),
+        settlements: mergeById(prev.settlements, settlements),
+        groupNames: names,
+      };
+      AsyncStorage.setItem(GHOSTS_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }, [ghostsLoaded, expenses, settlements]); // eslint-disable-line react-hooks/exhaustive-deps
+  const goneGroup = useCallback(
+    // Only once saved data has loaded, so nothing flashes as deleted on launch.
+    (groupId?: string | null) => !isLoading && !!groupId && !getGroupById(groupId),
+    [getGroupById, isLoading],
+  );
+
   const allItems: ActivityItem[] = useMemo(() => [
     ...expenses.map(e => ({ type: "expense" as const, data: e })),
     ...settlements.map(s => ({ type: "settlement" as const, data: s })),
+    // History from groups that were deleted, kept as it was.
+    ...ghosts.expenses
+      .filter(e => goneGroup(e.groupId) && !expenses.some(x => x.id === e.id))
+      .map(e => ({ type: "expense" as const, data: e })),
+    ...ghosts.settlements
+      .filter(s => goneGroup(s.groupId) && !settlements.some(x => x.id === s.id))
+      .map(s => ({ type: "settlement" as const, data: s })),
     // expense_added and settlement_recorded are always shown as rich transaction
     // rows above. Drop them from the notification list entirely so old ghost
     // entries (created before the duplicate fix) never create a second row.
@@ -230,10 +288,12 @@ export default function ActivityScreen() {
           n.type !== "settlement_recorded" &&
           n.type !== "member_added" &&
           n.type !== "simplify_debts_changed" &&
-          n.type !== "comment_added",
+          n.type !== "comment_added" &&
+          // Deleting a group also deletes what was in it; the originals are shown instead.
+          !(goneGroup(n.groupId) && /_deleted$/.test(n.type)),
       )
       .map(n => ({ type: "notification" as const, data: n })),
-  ], [expenses, settlements, notifications]);
+  ], [expenses, settlements, notifications, ghosts, goneGroup]);
 
   const allItemsRef = useRef<ActivityItem[]>([]);
   const seenActivityIdsRef = useRef<Set<string>>(new Set());
@@ -411,8 +471,9 @@ export default function ActivityScreen() {
       ? `${youPaid ? "+" : "−"}${formatActivityAmount(netAmount, sym, ZERO_DECIMAL_CURRENCIES.has(expense.currency) ? 0 : 2)}`
       : null;
 
-    const payerLabel = youPaid ? "You" : (payer?.name ?? "Someone");
-    const groupLabel = group?.name ?? "";
+    const payerLabel = youPaid ? "You" : shortName(payer?.name);
+    const groupGone = !group && !!expense.groupId;
+    const groupLabel = group?.name ?? ghosts.groupNames[expense.groupId] ?? "";
     const expenseDate = getPaymentDateParts(expense.createdAt);
     const linkedNotification = notifications.find(n => n.type === "expense_added" && n.expenseId === expense.id);
     const isNew = linkedNotification ? !linkedNotification.read : !seenActivityIds.has(`expense_${expense.id}`);
@@ -432,6 +493,7 @@ export default function ActivityScreen() {
           },
           { opacity: pressed ? 0.88 : 1 },
         ]}
+        disabled={groupGone}
         onPress={() => router.push({ pathname: "/expense/[id]", params: { id: expense.id } })}
       >
         {isNew && <View style={[styles.newDot, { backgroundColor: colors.primary }]} />}
@@ -445,14 +507,14 @@ export default function ActivityScreen() {
           borderColor={colors.border}
         />
         <View style={styles.rowBody}>
-          {highlightText(expense.description, [styles.rowTitle, { color: colors.text }])}
+          {highlightText(expense.description, [styles.rowTitle, { color: groupGone ? colors.textTertiary : colors.text }, groupGone && styles.goneTitle])}
           <Text style={[styles.rowMeta, { color: colors.textSecondary }]} numberOfLines={1}>
-            {payerLabel}{groupLabel ? ` · ${groupLabel}` : ""}
+            {payerLabel}{groupLabel ? ` · ${groupLabel}` : ""}{groupGone ? " · Group deleted" : ""}
           </Text>
         </View>
         {amountDisplay !== null && (
           <Text
-            style={[styles.rowAmount, { color: amountColor }]}
+            style={[styles.rowAmount, { color: groupGone ? colors.textTertiary : amountColor }, groupGone && styles.goneTitle]}
             numberOfLines={1}
             adjustsFontSizeToFit
             minimumFontScale={0.75}
@@ -471,11 +533,12 @@ export default function ActivityScreen() {
     const group = getGroupById(settlement.groupId);
     const isFromMe = settlement.fromId === currentUser.id;
     const isToMe = settlement.toId === currentUser.id;
+    const groupGone = !group && !!settlement.groupId;
     const title = isFromMe
-      ? `You paid ${to?.name}`
+      ? `You paid ${shortName(to?.name)}`
       : isToMe
-      ? `${from?.name} paid you`
-      : `${from?.name} paid ${to?.name}`;
+      ? `${shortName(from?.name)} paid you`
+      : `${shortName(from?.name)} paid ${shortName(to?.name)}`;
     const sym = CURRENCY_SYMBOLS[settlement.currency] ?? "$";
     const amountStr = formatActivityAmount(settlement.amount, sym, ZERO_DECIMAL_CURRENCIES.has(settlement.currency) ? 0 : 2);
     const paymentDate = getPaymentDateParts(settlement.createdAt);
@@ -497,6 +560,7 @@ export default function ActivityScreen() {
           },
           { opacity: pressed ? 0.88 : 1 },
         ]}
+        disabled={groupGone}
         onPress={() => router.push({ pathname: "/settlement/[id]", params: { id: settlement.id } })}
       >
         {isNew && <View style={[styles.newDot, { backgroundColor: colors.primary }]} />}
@@ -510,9 +574,9 @@ export default function ActivityScreen() {
           borderColor={colors.border}
         />
         <View style={styles.rowBody}>
-          {highlightText(title, [styles.rowTitle, { color: colors.text }])}
+          {highlightText(title, [styles.rowTitle, { color: groupGone ? colors.textTertiary : colors.text }, groupGone && styles.goneTitle])}
           <Text style={[styles.rowMeta, { color: colors.textSecondary }]} numberOfLines={1}>
-            {group?.name ?? ""}
+            {group?.name ?? ghosts.groupNames[settlement.groupId] ?? ""}{groupGone ? " · Group deleted" : ""}
           </Text>
         </View>
         <Text
@@ -603,7 +667,12 @@ export default function ActivityScreen() {
         params: { id: settlement.groupId, focusId: settlement.id, openPaymentId: settlement.id },
       });
     } else if (notification.groupId && getGroupById(notification.groupId)) {
-      router.push({ pathname: "/group/[id]", params: { id: notification.groupId } });
+      router.push({
+        pathname: "/group/[id]",
+        params: notification.type === "settlement_reminder"
+          ? { id: notification.groupId, tab: "balances", tabAt: String(Date.now()) }
+          : { id: notification.groupId },
+      });
     }
   }
 
@@ -656,13 +725,13 @@ export default function ActivityScreen() {
         )}
         <View style={styles.rowBody}>
           <Text
-            style={[styles.rowTitle, { color: groupGone ? colors.textTertiary : colors.text }, groupGone && { textDecorationLine: "line-through" }]}
+            style={[styles.rowTitle, { color: groupGone ? colors.textTertiary : colors.text }, groupGone && styles.goneTitle]}
             numberOfLines={1}
           >
             {notification.title}
           </Text>
-          <Text style={[styles.rowMeta, { color: groupGone ? colors.danger : colors.textSecondary }]} numberOfLines={1}>
-            {groupGone ? "Group has been deleted" : notification.body || group?.name || "Group update"}
+          <Text style={[styles.rowMeta, { color: colors.textSecondary }]} numberOfLines={1}>
+            {notification.body || group?.name || "Group update"}{groupGone ? " · Group deleted" : ""}
           </Text>
         </View>
         <View style={[styles.rowSepPayment, { backgroundColor: colors.border }]} />
@@ -914,6 +983,7 @@ const styles = StyleSheet.create({
     position: "absolute", left: 7, top: 14,
     width: 6, height: 6, borderRadius: 3,
   },
+  goneTitle: { textDecorationLine: "line-through" },
   rowTitle: { fontSize: 14, fontFamily: "Inter_500Medium", marginBottom: 2 },
   rowMeta: { fontSize: 12, fontFamily: "Inter_400Regular" },
   rowDate: { fontSize: 12, fontFamily: "Inter_400Regular" },

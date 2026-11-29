@@ -448,7 +448,7 @@ export function AccountScreenContent({
         ]}
       >
         <Pressable onPress={handlePickPhoto} style={styles.avatarWrapper}>
-          <Avatar
+          <Avatar keep
             name={currentUser.name}
             color={currentUser.avatarColor}
             size={72}
