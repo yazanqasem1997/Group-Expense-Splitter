@@ -23,7 +23,7 @@ import { MemberProfileSheet } from "@/components/MemberProfileSheet";
 import { AuditEntry, ExpenseComment, RecurringExpense, getExpensePaidAmounts, useApp } from "@/context/AppContext";
 import { showAlert } from "@/hooks/alertStore";
 import { useTheme } from "@/hooks/useTheme";
-import { formatDate, timeAgo } from "@/utils/format";
+import { formatDate, timeAgo, shortName, shortDate } from "@/utils/format";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 const AUDIT_CARD_WIDTH = Math.min(SCREEN_WIDTH * 0.82, 320);
@@ -262,15 +262,15 @@ export default function ExpenseDetailScreen() {
                   </View>
                   <Text style={[styles.infoValue, { color: colors.text, flexShrink: 1 }]} numberOfLines={1}>
                     {payers.length > 1
-                      ? payers.map(member => member?.isCurrentUser ? "You" : member?.name).join(", ")
-                      : youPaid ? "You" : payer?.name}
+                      ? payers.map(member => member?.isCurrentUser ? "You" : shortName(member?.name)).join(", ")
+                      : youPaid ? "You" : shortName(payer?.name)}
                   </Text>
                 </View>
               </Pressable>
               <View style={[styles.infoCell, { alignItems: "flex-end" }]}>
                 <Text style={[styles.infoLabel, { color: colors.textSecondary }]}>Date</Text>
                 <Text style={[styles.infoValue, { color: colors.text }]}>
-                  {formatDate(expense.paymentDate ?? expense.createdAt)}
+                  {shortDate(expense.paymentDate ?? expense.createdAt)}
                 </Text>
               </View>
             </View>
@@ -286,7 +286,7 @@ export default function ExpenseDetailScreen() {
                     imageUri={loggedByMember?.photo}
                   />
                   <Text style={[styles.infoValue, { color: colors.text, flexShrink: 1 }]} numberOfLines={1}>
-                    {youLogged ? "You" : loggedByMember?.name ?? "Former member"}
+                    {youLogged ? "You" : shortName(loggedByMember?.name, "Former member")}
                   </Text>
                 </View>
               </View>
@@ -341,56 +341,37 @@ export default function ExpenseDetailScreen() {
           </View>
 
           {/* ── Split Breakdown ──────────────────────────────────────── */}
-          <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>Split Breakdown</Text>
-          <View style={styles.splits}>
-            {expense.splits.map(split => {
+          <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>Split</Text>
+          <View style={[styles.splits, { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 14, paddingVertical: 4 }]}>
+            {expense.splits.map((split, i) => {
               const member = getMemberById(split.memberId);
               const isMe = split.memberId === currentUser.id;
               const paidAmount = paidAmounts[split.memberId] ?? 0;
-              const isPayer = paidAmount > 0;
               const net = paidAmount - split.amount;
               const owes = net < 0 ? -net : 0;
-              const getsBack = net > 0;
-
+              const getsBack = net > 0.004;
               return (
                 <Pressable
                   key={split.memberId}
                   style={({ pressed }) => [
-                    styles.splitCard,
-                    { backgroundColor: colors.surface, borderBottomColor: colors.border, opacity: pressed ? 0.85 : 1 },
+                    styles.splitLine,
+                    { borderTopColor: colors.border, borderTopWidth: i === 0 ? 0 : StyleSheet.hairlineWidth, opacity: pressed ? 0.7 : 1 },
                   ]}
                   onPress={() => {
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                     setProfileMemberId(split.memberId);
                   }}
                 >
-                  <Avatar name={member?.name ?? ""} color={member?.avatarColor ?? "#ccc"} size={40} imageUri={member?.photo} />
-                  <View style={styles.splitBody}>
-                    <Text style={[styles.splitName, { color: colors.text }]}>
-                      {isMe ? "You" : member?.name}
-                      {isPayer && (
-                        <Text style={{ color: colors.textSecondary }}>
-                          {" "}({formatAmount(paidAmount, expense.currency)} paid)
-                        </Text>
-                      )}
-                    </Text>
-                    <Text style={[styles.splitShare, { color: colors.textSecondary }]}>
-                      Share: {formatAmount(split.amount, expense.currency)}
+                  <Text style={[styles.splitLineName, { color: colors.text }]} numberOfLines={1}>
+                    {isMe ? "You" : shortName(member?.name)}
+                    <Text style={{ color: colors.textSecondary, fontFamily: "Inter_400Regular" }}>
+                      {" · share "}{formatAmount(split.amount, expense.currency)}
                       {split.percentage !== undefined ? ` (${split.percentage}%)` : ""}
                     </Text>
-                  </View>
-                  <View style={styles.splitRight}>
-                    {getsBack ? (
-                      <AmountText amount={net} currency={expense.currency} style={[styles.splitNet, { color: colors.positive }]} />
-                    ) : owes > 0 ? (
-                      <AmountText amount={owes} currency={expense.currency} style={[styles.splitNet, { color: colors.negative }]} />
-                    ) : (
-                      <Text style={[styles.splitNet, { color: colors.textTertiary }]}>—</Text>
-                    )}
-                    <Text style={[styles.splitNetLabel, { color: colors.textTertiary }]}>
-                      {getsBack ? "gets back" : owes > 0 ? "owes" : "settled"}
-                    </Text>
-                  </View>
+                  </Text>
+                  <Text style={[styles.splitLineNet, { color: getsBack ? colors.positive : owes > 0.004 ? colors.negative : colors.textTertiary }]}>
+                    {getsBack ? `gets ${formatAmount(net, expense.currency)}` : owes > 0.004 ? `owes ${formatAmount(owes, expense.currency)}` : "settled"}
+                  </Text>
                 </Pressable>
               );
             })}
@@ -621,6 +602,9 @@ const styles = StyleSheet.create({
 
   // Splits
   splits: { borderRadius: 16, overflow: "hidden" },
+  splitLine: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingVertical: 9 },
+  splitLineName: { flex: 1, fontSize: 14, fontFamily: "Inter_600SemiBold" },
+  splitLineNet: { fontSize: 14, fontFamily: "Inter_700Bold" },
   splitCard: {
     flexDirection: "row", alignItems: "center", padding: 14, gap: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,

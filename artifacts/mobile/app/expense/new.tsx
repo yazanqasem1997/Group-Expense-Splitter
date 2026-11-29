@@ -33,7 +33,7 @@ import { DatePickerField } from "@/components/DatePickerField";
 import { showActionSheet, showAlert } from "@/hooks/alertStore";
 import { useSwipeDismiss } from "@/hooks/useSwipeDismiss";
 import { useTheme } from "@/hooks/useTheme";
-import { dateOnlyFromDateTime, formatScheduleDate, normalizeDateOnly, toDateOnly } from "@/utils/format";
+import { dateOnlyFromDateTime, formatScheduleDate, normalizeDateOnly, toDateOnly, shortName } from "@/utils/format";
 import { evenPercentages, inferShares, percentagesAddUp, splitByPercentages, splitByShares, splitEqually, sumMoney, toCents } from "@/utils/splitMath";
 
 import { suggestCategory } from "@/services/ai";
@@ -953,7 +953,7 @@ export default function NewExpenseScreen() {
             >
               <Avatar name={m.name} color={m.avatarColor} size={24} imageUri={m.photo} />
               <Text style={[styles.paidByLabel, { color: paidById === m.id ? colors.primary : colors.text }]}>
-                {m.isCurrentUser ? "You" : m.name.split(" ")[0]}
+                {m.isCurrentUser ? "You" : shortName(m.name)}
               </Text>
             </Pressable>
           ))}
@@ -1015,7 +1015,7 @@ export default function NewExpenseScreen() {
                     numberOfLines={1}
                     ellipsizeMode="tail"
                   >
-                    {m.isCurrentUser ? "You" : m.name.split(" ")[0]}
+                    {m.isCurrentUser ? "You" : shortName(m.name)}
                   </Text>
                 </Pressable>
                 {!isIncluded ? (
