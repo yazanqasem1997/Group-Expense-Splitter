@@ -2973,8 +2973,8 @@ export default function GroupDetailScreen() {
               const isMyCredit = balanceDetail.toId === currentUser.id;
               const statusLabel = isMyCredit ? "You receive" : isMyDebt ? "You owe" : "Between members";
               const statusColor = isMyCredit ? colors.positive : isMyDebt ? colors.negative : colors.text;
-              const fromName = from?.isCurrentUser ? "You" : (from?.name ?? "Someone");
-              const toName = to?.isCurrentUser ? "You" : (to?.name ?? "Someone");
+              const fromName = from?.isCurrentUser ? "You" : shortName(from?.name);
+              const toName = to?.isCurrentUser ? "You" : shortName(to?.name);
 
               return (
                 <>
