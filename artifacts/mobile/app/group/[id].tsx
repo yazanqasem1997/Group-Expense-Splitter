@@ -1417,7 +1417,6 @@ export default function GroupDetailScreen() {
       ? (youPaid ? myPaidAmount - (myShare?.amount ?? 0) : -(myShare!.amount))
       : null;
     const reactionCount = Object.values(expense.reactions ?? {}).reduce((s, ids) => s + ids.length, 0);
-    const commentCount = (expense.comments ?? []).length;
     const isNewExpense = highlightedExpenseIds.has(expense.id);
 
     return (
@@ -1488,14 +1487,9 @@ export default function GroupDetailScreen() {
               )}
               {" paid · "}{formatExpenseDate(expense.paymentDate, expense.createdAt)}
             </Text>
-            {(reactionCount > 0 || commentCount > 0) && (
+            {reactionCount > 0 && (
               <View style={styles.expenseSocialRow}>
-                {reactionCount > 0 && (
-                  <Text style={[styles.expenseSocial, { color: colors.textTertiary }]}>👍 {reactionCount}</Text>
-                )}
-                {commentCount > 0 && (
-                  <Text style={[styles.expenseSocial, { color: colors.textTertiary }]}>💬 {commentCount}</Text>
-                )}
+                <Text style={[styles.expenseSocial, { color: colors.textTertiary }]}>👍 {reactionCount}</Text>
               </View>
             )}
           </View>
