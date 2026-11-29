@@ -375,7 +375,8 @@ export const BootstrapResponse = zod.object({
   "photo": zod.string().nullish(),
   "isAdmin": zod.boolean(),
   "isPending": zod.boolean(),
-  "joinedAt": zod.coerce.date().nullish()
+  "joinedAt": zod.coerce.date().nullish(),
+  "leftAt": zod.coerce.date().nullish()
 })),
   "expenses": zod.array(zod.object({
   "id": zod.string(),
@@ -818,7 +819,8 @@ export const ListGroupMembersResponseItem = zod.object({
   "photo": zod.string().nullish(),
   "isAdmin": zod.boolean(),
   "isPending": zod.boolean(),
-  "joinedAt": zod.coerce.date().nullish()
+  "joinedAt": zod.coerce.date().nullish(),
+  "leftAt": zod.coerce.date().nullish()
 })
 export const ListGroupMembersResponse = zod.array(ListGroupMembersResponseItem)
 
@@ -853,7 +855,8 @@ export const AddGroupMemberResponse = zod.object({
   "photo": zod.string().nullish(),
   "isAdmin": zod.boolean(),
   "isPending": zod.boolean(),
-  "joinedAt": zod.coerce.date().nullish()
+  "joinedAt": zod.coerce.date().nullish(),
+  "leftAt": zod.coerce.date().nullish()
 })
 
 
@@ -878,7 +881,8 @@ export const UpdateGroupMemberResponse = zod.object({
   "photo": zod.string().nullish(),
   "isAdmin": zod.boolean(),
   "isPending": zod.boolean(),
-  "joinedAt": zod.coerce.date().nullish()
+  "joinedAt": zod.coerce.date().nullish(),
+  "leftAt": zod.coerce.date().nullish()
 })
 
 
