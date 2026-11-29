@@ -192,6 +192,7 @@ export interface GroupMember {
   isPending: boolean;
   /** @nullable */
   joinedAt?: string | null;
+  leftAt?: string | null;
 }
 
 export interface GroupInvitation {
