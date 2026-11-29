@@ -198,7 +198,23 @@ function render(day: string, data: Collected, summary: string, suggestions: Sugg
 
 async function send(subject: string, html: string, text: string): Promise<boolean> {
   const to = process.env.DIGEST_TO?.trim();
-  const user = (process.env.GMAIL_SMTP_USER || process.env.SUPPORT_EMAIL_ADDRESS || "").trim();
+  // Railway blocks SMTP, so send over HTTPS with Resend when it is set up.
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  const resendFrom = (process.env.RESEND_FROM_EMAIL || process.env.SUPPORT_EMAIL_ALIAS || "").trim();
+  if (to && resendKey && resendFrom) {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: `Split Mate digest <${resendFrom}>`, to: [to], subject, html, text }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) {
+      logger.error({ status: res.status }, "Digest: Resend rejected the email");
+      return false;
+    }
+    return true;
+  }
+  const user =(process.env.GMAIL_SMTP_USER || process.env.SUPPORT_EMAIL_ADDRESS || "").trim();
   const pass = (process.env.GMAIL_SMTP_APP_PASSWORD || process.env.SUPPORT_EMAIL_APP_PASSWORD || "").replace(/\s+/g, "");
   if (!to || !user || !pass) {
     logger.warn("Digest: DIGEST_TO or the Gmail sending account isn't set; skipping the email");
