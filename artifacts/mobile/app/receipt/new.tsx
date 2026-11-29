@@ -1,6 +1,6 @@
 import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   Alert,
@@ -175,6 +175,20 @@ export default function NewReceiptScreen() {
     const sub = AppState.addEventListener("change", s => { if (s === "active") void check(); });
     return () => { stopped = true; clearInterval(timer); sub.remove(); };
   }, [waitingSince, groupId]);
+
+  // The receipt was opened from somewhere else (e.g. the "Receipt ready" notification).
+  // Coming back here means it was already handled, so close this waiting screen.
+  const leftWhileWaiting = React.useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (leftWhileWaiting.current) {
+        leftWhileWaiting.current = false;
+        if (router.canGoBack()) router.back();
+        return;
+      }
+      return () => { if (waitingSince) leftWhileWaiting.current = true; };
+    }, [waitingSince]),
+  );
 
   if (waitingSince) {
     return (
