@@ -52,6 +52,13 @@ export async function sendPushToUsers(
     const result = (await response.json()) as {
       data?: Array<{ status?: string; details?: { error?: string } }>;
     };
+    const failed = (result.data ?? []).filter(ticket => ticket?.status === "error");
+    if (failed.length > 0) {
+      logger.warn(
+        { errors: failed.map(ticket => ticket.details?.error ?? "unknown"), title: notification.title },
+        "Expo push tickets returned errors",
+      );
+    }
     const invalidTokens = rows
       .filter((_, index) => result.data?.[index]?.details?.error === "DeviceNotRegistered")
       .map(({ token }) => token);
