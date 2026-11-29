@@ -6,7 +6,7 @@ import { formatAmount } from "@/components/AmountText";
 import { MonochromeIconTile, groupIconName } from "@/components/MonochromeIconTile";
 import { useApp } from "@/context/AppContext";
 import { useTheme } from "@/hooks/useTheme";
-import { timeAgo } from "@/utils/format";
+import { timeAgo, shortName } from "@/utils/format";
 
 interface Props {
   memberId: string | null;
@@ -67,7 +67,7 @@ export function MemberProfileSheet({ memberId, groupId, visible, onClose }: Prop
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 0 }}>
             {/* Header */}
             <View style={s.hero}>
-              <Avatar
+              <Avatar keep
                 name={member.name}
                 color={member.avatarColor}
                 size={72}
@@ -117,8 +117,8 @@ export function MemberProfileSheet({ memberId, groupId, visible, onClose }: Prop
                     />
                     <Text style={[s.balanceText, { color: balanceInGroup.youOwe ? colors.danger : colors.success }]}>
                       {balanceInGroup.youOwe
-                        ? `You owe ${member.name.split(" ")[0]}`
-                        : `${member.name.split(" ")[0]} owes you`}
+                        ? `You owe ${shortName(member.name)}`
+                        : `${shortName(member.name)} owes you`}
                     </Text>
                     <Text style={[s.balanceAmount, { color: balanceInGroup.youOwe ? colors.danger : colors.success }]}>
                       {formatAmount(balanceInGroup.amount, currentGroup?.currency)}

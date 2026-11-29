@@ -270,7 +270,7 @@ export function AppLaunchGate({ children, isSignedIn }: AppLaunchGateProps) {
                   },
                 ]}
               >
-                <Avatar
+                <Avatar keep
                   name={currentUser.name || "You"}
                   color={currentUser.avatarColor || colors.primary}
                   imageUri={currentUser.photo}

@@ -8,11 +8,14 @@ interface AvatarProps {
   fontSize?: number;
   style?: object;
   imageUri?: string;
+  /** Show the circle anyway. Only your own profile does; everywhere else names are enough. */
+  keep?: boolean;
 }
 
-export function Avatar({ name, color, size = 40, fontSize, style, imageUri }: AvatarProps) {
+export function Avatar({ name, color, size = 40, fontSize, style, imageUri, keep }: AvatarProps) {
   const [imageFailed, setImageFailed] = useState(false);
   useEffect(() => setImageFailed(false), [imageUri]);
+  if (!keep) return null;
   const initials = name
     .split(" ")
     .map(n => n[0])
