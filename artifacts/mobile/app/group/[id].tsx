@@ -1790,9 +1790,9 @@ export default function GroupDetailScreen() {
                         style={[styles.balanceSettleBtn, { backgroundColor: colors.teal }]}
                         onPress={() => openSettleModal(debt.fromId, debt.toId, debt.amount)}
                         accessibilityRole="button"
-                        accessibilityLabel={isMyCredit ? "Mark as paid" : "Settle balance"}
+                        accessibilityLabel="Settle balance"
                       >
-                        <Text style={[styles.balanceBtnText, { color: "#fff" }]}>{isMyCredit ? "Mark paid" : "Settle"}</Text>
+                        <Text style={[styles.balanceBtnText, { color: "#fff" }]}>Settle</Text>
                       </Pressable>
                     </View>
                   )}
