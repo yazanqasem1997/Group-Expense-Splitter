@@ -10,6 +10,7 @@
       "env": {
         "EXPO_PUBLIC_DOMAIN": "api.infosplitmate.com",
         "EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY": "pk_live_Y2xlcmsuaW5mb3NwbGl0bWF0ZS5jb20k",
+        "EXPO_PUBLIC_SENTRY_DSN": "https://a0575437c32b9b0977c874cf0b9273fd@o4512481096826880.ingest.de.sentry.io/4512481111965776",
         "SENTRY_DISABLE_AUTO_UPLOAD": "true"
       },
       "ios": {
