@@ -245,12 +245,6 @@ export default function ExpenseDetailScreen() {
             <View style={[styles.infoDivider, { backgroundColor: colors.border }]} />
             <View style={styles.infoPair}>
               <View style={styles.infoCell}>
-                <Text style={[styles.infoLabel, { color: colors.textSecondary }]}>Category</Text>
-                <Text style={[styles.infoValue, { color: colors.text }]}>
-                  {expense.category.charAt(0).toUpperCase() + expense.category.slice(1)}
-                </Text>
-              </View>
-              <View style={[styles.infoCell, { alignItems: "flex-end" }]}>
                 <Text style={[styles.infoLabel, { color: colors.textSecondary }]}>Logged by</Text>
                 <View style={styles.infoCellValue}>
                   <Avatar
@@ -263,6 +257,12 @@ export default function ExpenseDetailScreen() {
                     {youLogged ? "You" : loggedByMember?.name ?? "Former member"}
                   </Text>
                 </View>
+              </View>
+              <View style={[styles.infoCell, { alignItems: "flex-end" }]}>
+                <Text style={[styles.infoLabel, { color: colors.textSecondary }]}>Category</Text>
+                <Text style={[styles.infoValue, { color: colors.text }]}>
+                  {expense.category.charAt(0).toUpperCase() + expense.category.slice(1)}
+                </Text>
               </View>
             </View>
             {!!expense.receiptId && (
