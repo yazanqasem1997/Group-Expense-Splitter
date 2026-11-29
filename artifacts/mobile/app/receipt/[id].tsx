@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { shortName } from "@/utils/format";
 import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
 import { router, useLocalSearchParams } from "expo-router";
@@ -848,7 +849,7 @@ export default function ReceiptReviewScreen() {
                 ]}
               >
                 <Text style={[styles.paidByLabel, { color: payerIds.includes(member.id) ? colors.primary : colors.text }]}>
-                  {member.isCurrentUser ? "You" : member.name.split(" ")[0]}
+                  {member.isCurrentUser ? "You" : shortName(member.name)}
                 </Text>
               </Pressable>
             ))}
@@ -888,7 +889,7 @@ export default function ReceiptReviewScreen() {
                   return (
                     <View key={row.memberId} style={styles.payerRow}>
                       <Text style={[styles.payerName, { color: colors.text }]}>
-                        {member?.isCurrentUser ? "You" : member?.name.split(" ")[0] ?? "Member"}
+                        {member?.isCurrentUser ? "You" : shortName(member?.name, "Member")}
                       </Text>
                       {payerSplitType === "equal" ? (
                         <Text style={[styles.payerCalculatedAmount, { color: colors.textSecondary }]}>
@@ -1127,7 +1128,7 @@ export default function ReceiptReviewScreen() {
                           ]}
                         >
                           <Text style={[styles.memberChipText, { color: selected ? "#fff" : colors.textSecondary }]}>
-                           {member.isCurrentUser ? "You" : (member.name.split(" ")[0] || member.name)}
+                           {member.isCurrentUser ? "You" : shortName(member.name)}
                           </Text>
                         </Pressable>
                       );
