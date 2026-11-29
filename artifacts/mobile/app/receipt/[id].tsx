@@ -1177,13 +1177,18 @@ export default function ReceiptReviewScreen() {
                       accessibilityRole="button"
                       accessibilityLabel={`Edit ${cell.label}`}
                       style={{
-                        flex: 1, alignItems: "center", paddingVertical: 8, borderRadius: 12, borderWidth: 1,
-                        borderColor: field === cell.key ? colors.primary : colors.border,
+                        flex: 1, alignItems: "center", paddingVertical: 8, borderRadius: 12,
+                        borderWidth: field === cell.key ? 2 : 1,
+                        borderColor: colors.primary,
+                        backgroundColor: colors.primaryLight,
                       }}
                     >
-                      <Text style={{ fontSize: 11, color: colors.textSecondary }}>{cell.label}</Text>
-                      <Text style={{ fontSize: 14, fontFamily: "Inter_600SemiBold", color: cell.amount > 0 ? cell.color : colors.textTertiary, fontVariant: ["tabular-nums"] }}>
-                        {cell.amount > 0 ? `${cell.key === "discount" ? "−" : ""}${formatAmount(cell.amount, cur)}` : "—"}
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                        <Text style={{ fontSize: 11, fontFamily: "Inter_600SemiBold", color: colors.primary }}>{cell.label}</Text>
+                        <Feather name="edit-2" size={10} color={colors.primary} />
+                      </View>
+                      <Text style={{ fontSize: 14, fontFamily: "Inter_600SemiBold", color: cell.amount > 0 ? cell.color : colors.primary, fontVariant: ["tabular-nums"] }}>
+                        {cell.amount > 0 ? `${cell.key === "discount" ? "−" : ""}${formatAmount(cell.amount, cur)}` : "Add"}
                       </Text>
                     </Pressable>
                   ))}
