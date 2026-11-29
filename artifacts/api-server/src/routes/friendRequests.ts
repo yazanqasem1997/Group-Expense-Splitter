@@ -215,6 +215,7 @@ router.post("/friend-requests", requireAuth, async (req, res): Promise<void> => 
   if (typeof recipientUserId !== "string" && typeof body?.email === "string" && body.email.trim()) {
     const [byEmail] = await db.select({ id: usersTable.id }).from(usersTable)
       .where(and(eq(sql`lower(${usersTable.email})`, body.email.trim().toLowerCase()), isNull(usersTable.deletionScheduledFor)))
+      .orderBy(desc(usersTable.updatedAt))
       .limit(1);
     if (!byEmail) {
       res.status(404).json({ error: "not_registered" });

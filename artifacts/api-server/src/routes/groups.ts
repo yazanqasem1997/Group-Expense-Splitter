@@ -41,6 +41,8 @@ async function accountForEmail(email: string | null | undefined): Promise<string
   if (!email || !email.trim()) return null;
   const [u] = await db.select({ id: usersTable.id }).from(usersTable)
     .where(and(eq(sql`lower(${usersTable.email})`, email.trim().toLowerCase()), isNull(usersTable.deletionScheduledFor)))
+    // Same email can have more than one account (old sign-ins); link the one used most recently.
+    .orderBy(sql`${usersTable.updatedAt} desc`)
     .limit(1);
   return u?.id ?? null;
 }
