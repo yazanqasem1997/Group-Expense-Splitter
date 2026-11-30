@@ -18,6 +18,12 @@ import { api, toUserMessage } from "@/services/apiSync";
 import { showAlert } from "@/hooks/alertStore";
 import { useTheme } from "@/hooks/useTheme";
 import { ScanAllowance } from "@/components/ScanAllowance";
+import { addPendingScan } from "@/utils/pendingScans";
+
+/** No answer from the server at all (no signal), as opposed to the server saying no. */
+function isConnectionError(error: unknown): boolean {
+  return error instanceof Error && !("status" in error);
+}
 
 // Same size the server sends to the reader, so nothing is lost; just a smaller upload.
 const RECEIPT_IMAGE_MAX_WIDTH = 1568;
@@ -102,9 +108,9 @@ export default function NewReceiptScreen() {
     if (!groupId || !selectedAsset || busy) return;
     setBusy(true);
     scanStartRef.current = Date.now();
+    let imageUri = selectedAsset.uri;
+    let contentType = selectedAsset.mimeType ?? "image/jpeg";
     try {
-      let imageUri = selectedAsset.uri;
-      let contentType = selectedAsset.mimeType ?? "image/jpeg";
       if (Platform.OS !== "web") {
         const ImageManipulator = await import("expo-image-manipulator");
         const normalizedImage = await ImageManipulator.manipulateAsync(
@@ -129,6 +135,17 @@ export default function NewReceiptScreen() {
       if (AppState.currentState !== "active") {
         // The server keeps going and sends "Receipt ready". Wait here and pick it up.
         setWaitingSince(scanStartRef.current);
+        return;
+      }
+      // No connection: keep the photo and read it once the phone is back online.
+      if (isConnectionError(error)) {
+        await addPendingScan(String(groupId), imageUri, contentType);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        Alert.alert(
+          "Saved for later",
+          "You're offline. We'll read this receipt as soon as you're back online and let you know when it's ready.",
+          [{ text: "OK", onPress: () => router.back() }],
+        );
         return;
       }
       if ((error as { status?: number } | null)?.status === 402) {
