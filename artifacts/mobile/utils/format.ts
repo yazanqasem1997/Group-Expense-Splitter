@@ -74,7 +74,7 @@ export function formatScheduleDate(dateStr: string): string {
 
 /** "Yazan Qasem" -> "Yazan Q". One-word names stay as they are. */
 export function shortName(name: string | null | undefined, fallback = "Someone"): string {
-  const parts = (name ?? "").trim().split(/s+/).filter(Boolean);
+  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return fallback;
   if (parts.length === 1) return parts[0]!;
   return `${parts[0]} ${parts[parts.length - 1]![0]!.toUpperCase()}`;
