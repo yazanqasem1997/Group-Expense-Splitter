@@ -200,8 +200,19 @@ export default function NewGroupScreen() {
     router.replace({ pathname: "/group/[id]", params: { id: group.id } });
   }
 
+  // The same person can exist more than once (an invite by email plus their
+  // account, or an older account). Show each email once, preferring a signed-up one.
+  const uniqueMembers = (() => {
+    const byKey = new Map<string, (typeof members)[number]>();
+    for (const m of members) {
+      const key = (m.email ?? "").trim().toLowerCase() || m.userId || m.id;
+      const prev = byKey.get(key);
+      if (!prev || (!prev.userId && m.userId)) byKey.set(key, m);
+    }
+    return [...byKey.values()];
+  })();
   const pickerGroups = groupByLetter(
-    members.filter((m) => {
+    uniqueMembers.filter((m) => {
       const q = memberQuery.trim().toLowerCase();
       return (
         !m.isCurrentUser &&
