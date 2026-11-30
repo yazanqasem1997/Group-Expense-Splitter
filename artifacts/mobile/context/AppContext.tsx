@@ -2,6 +2,8 @@ import { onPush } from "@/utils/pushEvents";
 import { AppState as DPAppState } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Crypto from "expo-crypto";
+import { router as appRouter } from "expo-router";
+import { listPendingScans, removePendingScan, onPendingScansChange } from "@/utils/pendingScans";
 import { useAuth } from "@clerk/expo";
 import { setAuthTokenGetter } from "@workspace/api-client-react";
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -1886,7 +1888,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       const epoch = mutationEpochRef.current;
       const mapped = await fetchBootstrap();
-      if (mutationsInFlightRef.current > 0 || epoch !== mutationEpochRef.current) {
+      // Changes made offline are still waiting to upload: the server copy is missing them.
+      if (mutationsInFlightRef.current > 0 || epoch !== mutationEpochRef.current || pendingSyncRef.current.length > 0) {
         setIsOffline(false);
         return true;
       }
@@ -2350,16 +2353,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const sendGroupReminder = useCallback(
     async (groupId: string, recipientMemberId: string, amount: number, currency: string) => {
-      await api.sendGroupReminder(
-        groupId,
-        recipientMemberId,
-        amount,
-        currency,
-        stateRef.current.memberKeyMap,
+      // Offline: kept and sent when the phone is back online.
+      runServerSync(
+        () => api.sendGroupReminder(groupId, recipientMemberId, amount, currency, stateRef.current.memberKeyMap),
+        { errorMessage: "Couldn't send the reminder.", silent: false },
       );
-      await refreshFromServer();
     },
-    [refreshFromServer],
+    [runServerSync],
   );
 
   const saveMessages = useCallback(async (msgs: GroupMessage[]) => {
@@ -3531,12 +3531,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
           }
         }
+        // Still no connection: keep it; it is sent again once the phone is back online.
         setGroupMessages(prev => {
           const next = prev.map(x => (x.id === msg.id ? { ...x, failed: true } : x));
           saveMessages(next);
           return next;
         });
-        showToast("Message not sent. Check your connection.", "warning");
       })();
       return msg;
     },
@@ -3959,6 +3959,66 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
     return () => { off(); if (timer) clearTimeout(timer); };
   }, []);
+
+  // ── Work saved while offline: receipt photos and unsent chat messages ──
+  const offlineWorkLockRef = useRef(false);
+  const processOfflineWork = useCallback(async () => {
+    if (offlineWorkLockRef.current || !serverUserId) return;
+    offlineWorkLockRef.current = true;
+    try {
+      // Receipt photos taken with no signal.
+      for (const scan of await listPendingScans()) {
+        try {
+          const receipt = await api.createReceiptFromImage(scan.groupId, scan.uri, scan.contentType);
+          await removePendingScan(scan.id);
+          const groupName = stateRef.current.groups.find(g => g.id === scan.groupId)?.name;
+          showToast(
+            groupName ? `Receipt for ${groupName} is ready` : "Your saved receipt is ready",
+            "success",
+            { label: "Open", onPress: () => appRouter.push({ pathname: "/receipt/[id]", params: { id: receipt.id, groupId: scan.groupId } }) },
+          );
+        } catch (e) {
+          if (isNetworkError(e)) return; // still offline; try again later
+          // The server said no (e.g. group deleted, scan limit): drop it and say so.
+          await removePendingScan(scan.id);
+          showToast(toUserMessage(e, "A saved receipt couldn't be read."), "warning");
+        }
+      }
+      // Chat messages that could not be sent.
+      const unsent = stateRef.current.groupMessages.filter(m => m.failed);
+      for (const msg of unsent) {
+        try {
+          const saved = await api.createGroupMessage(msg.groupId, msg.memberId, msg.text, stateRef.current.memberKeyMap);
+          setGroupMessages(prev => {
+            const next = prev.map(x => (x.id === msg.id ? { ...x, id: saved?.id ?? x.id, failed: false } : x));
+            saveMessages(next);
+            return next;
+          });
+        } catch (e) {
+          if (isNetworkError(e)) return;
+        }
+      }
+    } finally {
+      offlineWorkLockRef.current = false;
+    }
+  }, [serverUserId, showToast, saveMessages]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Run it when the connection comes back, when the app opens, and every 20 s
+  // while something is still waiting.
+  useEffect(() => {
+    if (!isOffline) void processOfflineWork();
+  }, [isOffline, processOfflineWork]);
+  useEffect(() => {
+    const sub = DPAppState.addEventListener("change", s => { if (s === "active") void processOfflineWork(); });
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const watch = (count: number) => {
+      if (count > 0 && !timer) timer = setInterval(() => { void processOfflineWork(); }, 20_000);
+      if (count === 0 && timer) { clearInterval(timer); timer = null; }
+    };
+    void listPendingScans().then(s => watch(s.length));
+    const off = onPendingScansChange(s => watch(s.length));
+    return () => { sub.remove(); off(); if (timer) clearInterval(timer); };
+  }, [processOfflineWork]);
 
   // While offline, poll every 15 s so the banner clears automatically the
   // moment connectivity is restored — no manual retry needed.
