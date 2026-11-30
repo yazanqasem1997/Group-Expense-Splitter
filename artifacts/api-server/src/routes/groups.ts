@@ -94,6 +94,8 @@ router.post("/groups", requireAuth, async (req, res): Promise<void> => {
       const [group] = await tx
         .insert(groupsTable)
         .values({
+          // The phone may pick the id so it can open the group before this returns.
+          ...(body.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.id) ? { id: body.id } : {}),
           name: body.name,
           emoji: body.emoji ?? "💸",
           currency: body.currency ?? user.defaultCurrency,
@@ -113,7 +115,8 @@ router.post("/groups", requireAuth, async (req, res): Promise<void> => {
       await tx.insert(groupMembersTable).values({
         groupId: group!.id,
         userId,
-        memberKey: randomKey(),
+        // Same key the phone uses for you, so expenses work before the next refresh.
+        memberKey: userId,
         name: user.name,
         email: user.email,
         avatarColor: user.avatarColor,
