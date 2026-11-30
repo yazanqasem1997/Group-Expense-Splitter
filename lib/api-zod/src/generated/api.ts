@@ -637,6 +637,7 @@ export const CreateGroupHeader = zod.object({
 
 
 export const CreateGroupBody = zod.object({
+  "id": zod.string().optional(),
   "name": zod.string().min(1),
   "emoji": zod.string().optional(),
   "currency": zod.string().optional(),
