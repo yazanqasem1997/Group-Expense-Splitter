@@ -50,6 +50,7 @@ import { getScanUsage, redeemTripPass } from "@workspace/api-client-react";
 import { shareGroupExport } from "@/utils/exportGroup";
 import { useTheme } from "@/hooks/useTheme";
 import { formatDate, formatExpenseDate, shortDate, shortName, timeAgo } from "@/utils/format";
+import { useToast } from "@/context/ToastContext";
 import {
   dateOnlyInTimeZone,
   dateOnlyToInstant,
@@ -328,6 +329,7 @@ export default function GroupDetailScreen() {
 
   const [profileMemberId, setProfileMemberId] = useState<string | null>(null);
   const { notifications: groupNotifs, markNotificationRead: markGroupNotifRead, refreshFromServer } = useApp();
+  const { showToast } = useToast();
   useEffect(() => {
     groupNotifs
       .filter(n => !n.read && n.type === "member_added" && n.groupId === id)
@@ -1129,6 +1131,26 @@ export default function GroupDetailScreen() {
     setSettleSubmitting(false);
   }
 
+  // Remind sends straight away (push only) and confirms with a banner.
+  const lastRemindRef = useRef<Record<string, number>>({});
+  function remindNow(fromId: string, toId: string, amount: number) {
+    if (!group) return;
+    const debtorId = fromId === currentUser.id ? toId : fromId;
+    const who = shortName(getMemberById(debtorId)?.name);
+    const key = `${fromId}_${toId}`;
+    if (Date.now() - (lastRemindRef.current[key] ?? 0) < 60_000) {
+      showToast(`Reminder already sent to ${who}`, "info");
+      return;
+    }
+    lastRemindRef.current[key] = Date.now();
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    showToast(`Reminder sent to ${who}`, "success");
+    sendGroupReminder(id, debtorId, amount, group.currency).catch(() => {
+      lastRemindRef.current[key] = 0;
+      showToast(`Couldn't send the reminder to ${who}. Try again.`, "warning");
+    });
+  }
+
   function openReminderModal(fromId: string, toId: string, amount: number) {
     setReminderMethods(["notification"]);
     setReminderModal({ fromId, toId, amount });
@@ -1744,12 +1766,12 @@ export default function GroupDetailScreen() {
                       {isMyCredit && (
                         <Pressable
                           style={[styles.balanceRemindBtn, { backgroundColor: colors.warningLight }]}
-                          onPress={() => openReminderModal(debt.fromId, debt.toId, debt.amount)}
+                          onPress={() => remindNow(debt.fromId, debt.toId, debt.amount)}
                           accessibilityRole="button"
                           accessibilityLabel="Send reminder"
                         >
-                          <Feather name="bell" size={14} color={colors.warning} />
-                          <Text style={[styles.balanceBtnText, { color: colors.warning }]}>Remind</Text>
+                          <Feather name="bell" size={12} color={colors.warning} />
+                          <Text style={[styles.balanceRemindText, { color: colors.warning }]}>Remind</Text>
                         </Pressable>
                       )}
                       <Pressable
@@ -3034,7 +3056,7 @@ export default function GroupDetailScreen() {
                         style={[styles.reminderBtn, { backgroundColor: colors.warningLight }]}
                         onPress={() => {
                           setBalanceDetail(null);
-                          openReminderModal(balanceDetail.fromId, balanceDetail.toId, balanceDetail.amount);
+                          remindNow(balanceDetail.fromId, balanceDetail.toId, balanceDetail.amount);
                         }}
                         accessibilityRole="button"
                         accessibilityLabel="Send reminder"
@@ -3557,8 +3579,9 @@ const styles = StyleSheet.create({
   balanceCardTitle: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
   balanceCardRole: { fontSize: 12, fontFamily: "Inter_400Regular", marginTop: 1 },
   balanceCardAmount: { flexShrink: 0, fontSize: 15, fontFamily: "Inter_700Bold", fontVariant: ["tabular-nums"], textAlign: "right" },
-  balanceCardActions: { flexDirection: "row", gap: 8 },
-  balanceRemindBtn: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12 },
+  balanceCardActions: { flexDirection: "row", alignItems: "center", gap: 8 },
+  balanceRemindBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 10 },
+  balanceRemindText: { fontSize: 11, fontFamily: "Inter_600SemiBold" },
   balanceSettleBtn: { alignItems: "center", justifyContent: "center", paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12 },
   balanceBtnText: { fontSize: 13, fontFamily: "Inter_600SemiBold" },
   balancePaymentRow: {
