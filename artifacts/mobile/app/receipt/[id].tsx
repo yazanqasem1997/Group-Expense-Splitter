@@ -117,6 +117,13 @@ export default function ReceiptReviewScreen() {
   const adjustmentsInitializedRef = useRef(false);
   const payerInitializedRef = useRef(false);
   const claimVersionsRef = useRef<Record<string, number>>({});
+  // Latest claims per item as shown on screen (taps update this instantly, so
+  // quick taps build on each other instead of on an older copy).
+  const liveClaimsRef = useRef<Record<string, string[]>>({});
+  // Claim changes go to the server one at a time, in tap order.
+  const claimChainRef = useRef<Promise<unknown>>(Promise.resolve());
+  const claimsInFlightRef = useRef(0);
+  const receiptLoadedRef = useRef(false);
   const [imageViewerVisible, setImageViewerVisible] = useState(false);
   const [currencyPickerVisible, setCurrencyPickerVisible] = useState(false);
   const [retaking, setRetaking] = useState(false);
@@ -238,9 +245,16 @@ export default function ReceiptReviewScreen() {
   const loadReceipt = useCallback(async () => {
     if (!id) return;
     try {
+      const tapAt = lastTapRef.current;
       const next = await api.getReceipt(id);
+      // A tap happened while this was loading: this copy is already out of date.
+      if (claimsInFlightRef.current > 0 || lastTapRef.current !== tapAt) return;
+      liveClaimsRef.current = {};
+      receiptLoadedRef.current = true;
       applyReceipt(next);
     } catch (error) {
+      // A background refresh failing should not throw you out of the receipt.
+      if (receiptLoadedRef.current) return;
       showAlert("Receipt unavailable", toUserMessage(error, "This receipt could not be loaded."), [
         { text: "Go back", onPress: () => router.back() },
       ]);
@@ -431,7 +445,7 @@ export default function ReceiptReviewScreen() {
       const effectiveMemberKey = memberKey ?? getMemberKeyForGroup(currentUser.id, groupId);
       const item = receipt.items.find((candidate) => candidate.id === itemId);
       if (!item || !effectiveMemberKey) return;
-      const previousClaimedByMemberKeys = item.claimedByMemberKeys;
+      const previousClaimedByMemberKeys = liveClaimsRef.current[itemId] ?? item.claimedByMemberKeys;
       const nextClaimedByMemberKeys = previousClaimedByMemberKeys.includes(effectiveMemberKey)
         ? previousClaimedByMemberKeys.filter((key) => key !== effectiveMemberKey)
         : [...previousClaimedByMemberKeys, effectiveMemberKey];
@@ -439,14 +453,22 @@ export default function ReceiptReviewScreen() {
       claimVersionsRef.current[itemId] = version;
       lastTapRef.current = Date.now();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      liveClaimsRef.current[itemId] = nextClaimedByMemberKeys;
       setReceipt((current) =>
         current
           ? withClaimedMembers(current, itemId, nextClaimedByMemberKeys)
           : current,
       );
+      claimsInFlightRef.current += 1;
       try {
-        const next = await api.toggleReceiptClaim(receipt.id, itemId, effectiveMemberKey);
+        const call = claimChainRef.current.catch(() => {}).then(() =>
+          api.toggleReceiptClaim(receipt.id, itemId, effectiveMemberKey),
+        );
+        claimChainRef.current = call;
+        const next = await call;
         if (claimVersionsRef.current[itemId] === version) {
+          const confirmed = next.items.find((candidate) => candidate.id === itemId);
+          if (confirmed) liveClaimsRef.current[itemId] = confirmed.claimedByMemberKeys;
           const serverItem = next.items.find((candidate) => candidate.id === itemId);
           if (serverItem) {
             setReceipt((current) =>
@@ -458,6 +480,7 @@ export default function ReceiptReviewScreen() {
         }
       } catch (error) {
         if (claimVersionsRef.current[itemId] === version) {
+          liveClaimsRef.current[itemId] = previousClaimedByMemberKeys;
           setReceipt((current) =>
             current
               ? withClaimedMembers(current, itemId, previousClaimedByMemberKeys)
@@ -465,6 +488,9 @@ export default function ReceiptReviewScreen() {
           );
         }
         showAlert("Couldn't update claim", toUserMessage(error));
+      } finally {
+        claimsInFlightRef.current -= 1;
+        lastTapRef.current = Date.now();
       }
     },
     [currentUser.id, getMemberKeyForGroup, groupId, receipt],
@@ -477,34 +503,38 @@ export default function ReceiptReviewScreen() {
       if (!item) return;
 
        const memberKeys = orderedGroupMembers.map((member) => getMemberKeyForGroup(member.id, groupId));
-      const allSelected = memberKeys.every((memberKey) =>
-        item.claimedByMemberKeys.includes(memberKey),
-      );
+      const onScreen = liveClaimsRef.current[itemId] ?? item.claimedByMemberKeys;
+      const allSelected = memberKeys.every((memberKey) => onScreen.includes(memberKey));
       const targetKeys = allSelected
         ? memberKeys
-        : memberKeys.filter((memberKey) => !item.claimedByMemberKeys.includes(memberKey));
-      const previousClaimedByMemberKeys = item.claimedByMemberKeys;
+        : memberKeys.filter((memberKey) => !onScreen.includes(memberKey));
+      const previousClaimedByMemberKeys = onScreen;
       const nextClaimedByMemberKeys = allSelected ? [] : memberKeys;
       const version = (claimVersionsRef.current[itemId] ?? 0) + 1;
       claimVersionsRef.current[itemId] = version;
 
       lastTapRef.current = Date.now();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      liveClaimsRef.current[itemId] = nextClaimedByMemberKeys;
       setReceipt((current) =>
         current
           ? withClaimedMembers(current, itemId, nextClaimedByMemberKeys)
           : current,
       );
+      claimsInFlightRef.current += 1;
       try {
-        const next = await targetKeys.reduce(
+        const call = claimChainRef.current.catch(() => {}).then(() => targetKeys.reduce(
           async (currentReceipt, memberKey) => {
             const current = await currentReceipt;
             return api.toggleReceiptClaim(current.id, itemId, memberKey);
           },
           Promise.resolve(receipt),
-        );
+        ));
+        claimChainRef.current = call;
+        const next = await call;
         if (claimVersionsRef.current[itemId] === version) {
           const serverItem = next.items.find((candidate) => candidate.id === itemId);
+          if (serverItem) liveClaimsRef.current[itemId] = serverItem.claimedByMemberKeys;
           if (serverItem) {
             setReceipt((current) =>
               current
@@ -515,6 +545,7 @@ export default function ReceiptReviewScreen() {
         }
       } catch (error) {
         if (claimVersionsRef.current[itemId] === version) {
+          liveClaimsRef.current[itemId] = previousClaimedByMemberKeys;
           setReceipt((current) =>
             current
               ? withClaimedMembers(current, itemId, previousClaimedByMemberKeys)
@@ -522,6 +553,9 @@ export default function ReceiptReviewScreen() {
           );
         }
         showAlert("Couldn't update claims", toUserMessage(error));
+      } finally {
+        claimsInFlightRef.current -= 1;
+        lastTapRef.current = Date.now();
       }
     },
     [getMemberKeyForGroup, groupId, orderedGroupMembers, receipt],
