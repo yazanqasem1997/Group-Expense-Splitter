@@ -51,6 +51,7 @@ import { shareGroupExport } from "@/utils/exportGroup";
 import { useTheme } from "@/hooks/useTheme";
 import { formatDate, formatExpenseDate, shortDate, shortName, timeAgo } from "@/utils/format";
 import { useToast } from "@/context/ToastContext";
+import { usePendingScanCount } from "@/utils/pendingScans";
 import {
   dateOnlyInTimeZone,
   dateOnlyToInstant,
@@ -330,6 +331,7 @@ export default function GroupDetailScreen() {
   const [profileMemberId, setProfileMemberId] = useState<string | null>(null);
   const { notifications: groupNotifs, markNotificationRead: markGroupNotifRead, refreshFromServer } = useApp();
   const { showToast } = useToast();
+  const pendingScanCount = usePendingScanCount(id);
   useEffect(() => {
     groupNotifs
       .filter(n => !n.read && n.type === "member_added" && n.groupId === id)
@@ -1857,7 +1859,7 @@ export default function GroupDetailScreen() {
                   style={[styles.chatMetaRow, { alignSelf: isMe ? "flex-end" : "flex-start" }]}
                 >
                   <Text style={[styles.chatTime, { color: colors.textTertiary }]}>
-                    {timeAgo(item.createdAt)}{item.failed ? <Text style={{ color: colors.danger }}> · Not sent</Text> : null}
+                    {timeAgo(item.createdAt)}{item.failed ? <Text style={{ color: colors.textTertiary }}> · Waiting for connection</Text> : null}
                   </Text>
                   {isMe && (
                     <Ionicons
@@ -2177,7 +2179,15 @@ export default function GroupDetailScreen() {
               keyboardDismissMode="on-drag"
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={[styles.listContent, { paddingBottom: fabListBottomPadding }]}
-              ListEmptyComponent={
+              ListHeaderComponent={pendingScanCount > 0 ? (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 12, marginBottom: 8, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.cardBg }}>
+                  <Feather name="wifi-off" size={14} color={colors.textSecondary} />
+                  <Text style={{ flex: 1, fontSize: 13, fontFamily: "Inter_500Medium", color: colors.textSecondary }}>
+                    {pendingScanCount === 1 ? "1 receipt" : `${pendingScanCount} receipts`} saved. We'll read {pendingScanCount === 1 ? "it" : "them"} once you're back online.
+                  </Text>
+                </View>
+              ) : null}
+              ListEmptyComponent={pendingScanCount > 0 ? null :
                 <EmptyState icon="credit-card" title="No expenses yet" subtitle="Add your first expense to start splitting" />
               }
               renderItem={({ item }) => item.type === "expense" ? renderExpenseItem(item.data) : renderSettlementItem(item.data)}
