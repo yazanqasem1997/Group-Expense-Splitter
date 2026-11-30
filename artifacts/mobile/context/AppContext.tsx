@@ -1,6 +1,7 @@
 import { onPush } from "@/utils/pushEvents";
 import { AppState as DPAppState } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Crypto from "expo-crypto";
 import { useAuth } from "@clerk/expo";
 import { setAuthTokenGetter } from "@workspace/api-client-react";
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -1873,9 +1874,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
    * Refresh authoritative state from GET /api/me/bootstrap. Used after a
    * successful mutation (refresh-on-success) and on foreground resume.
    */
+  // Changes still on their way to the server. A refresh that started before a
+  // change landed would bring back the old data and make new items flicker
+  // (appear, vanish, appear). Such refreshes are dropped; the change's own
+  // refresh runs once it has been saved.
+  const mutationsInFlightRef = useRef(0);
+  const mutationEpochRef = useRef(0);
+  const syncChainRef = useRef<Promise<void>>(Promise.resolve());
+
   const refreshFromServer = useCallback(async (): Promise<boolean> => {
     try {
+      const epoch = mutationEpochRef.current;
       const mapped = await fetchBootstrap();
+      if (mutationsInFlightRef.current > 0 || epoch !== mutationEpochRef.current) {
+        setIsOffline(false);
+        return true;
+      }
       applyBootstrap(mapped);
       // Successfully reached the server — clear any offline flag.
       setIsOffline(false);
@@ -2217,12 +2231,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         void queueOffline(fn);
         return;
       }
-      (async () => {
+      // One change at a time, in the order the user made them (e.g. a new group
+      // reaches the server before the first expense in it).
+      const run = async () => {
+        mutationsInFlightRef.current += 1;
+        mutationEpochRef.current += 1;
+        let failure: { e: unknown } | null = null;
         try {
           await fn();
+        } catch (err) {
+          failure = { e: err };
+        } finally {
+          mutationsInFlightRef.current -= 1;
+        }
+        if (!failure) {
           setSyncStatus('ok');
           await refreshFromServer();
-        } catch (e) {
+          return;
+        }
+        {
+          const e = failure.e;
           // Connectivity failure → raise the persistent banner so the user knows
           // the change didn't reach the server, even after the toast fades.
           if (isNetworkError(e)) {
@@ -2238,7 +2266,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           // Rollback: restore server truth (drops the optimistic change).
           await refreshFromServer();
         }
-      })();
+      };
+      syncChainRef.current = syncChainRef.current.then(run).catch(() => {});
     },
     [refreshFromServer, showToast]
   );
@@ -2468,7 +2497,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (group: Omit<Group, "id" | "createdAt">) => {
       const newGroup: Group = {
         ...group,
-        id: genId(),
+        // Same id on the phone and the server, so nothing has to be swapped later.
+        id: Crypto.randomUUID(),
         createdAt: new Date().toISOString(),
         adminIds: group.adminIds ?? [currentUser.id],
       };
@@ -2484,27 +2514,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [members, groups, expenses, settlements, invitations, saveData, currentUser.id, serverUserId, runServerSync]
   );
 
-  // Create on the server first, then open the group under the server's id.
-  // (The local temporary id is replaced on the next refresh, which made a
-  // freshly created group show "Group not found".)
+  // Open the new group straight away; the server gets the same id in the background.
   const addGroupAsync = useCallback(
-    async (group: Omit<Group, "id" | "createdAt">): Promise<Group> => {
-      const draft: Group = {
-        ...group,
-        id: genId(),
-        createdAt: new Date().toISOString(),
-        adminIds: group.adminIds ?? [currentUser.id],
-      };
-      try {
-        const server = await api.createGroup(draft, members, serverUserId, stateRef.current.memberKeyMap);
-        await refreshFromServer();
-        return { ...draft, id: (server as { id: string }).id };
-      } catch {
-        // Offline or server error: fall back to the local copy so nothing is lost.
-        return addGroup(group);
-      }
-    },
-    [members, currentUser.id, serverUserId, refreshFromServer, addGroup]
+    async (group: Omit<Group, "id" | "createdAt">): Promise<Group> => addGroup(group),
+    [addGroup]
   );
 
   const updateGroup = useCallback(
