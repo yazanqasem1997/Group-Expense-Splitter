@@ -912,7 +912,9 @@ export const api = {
     currentUserId: string | null,
     memberKeyMap: Record<string, Record<string, string>>,
   ): Promise<ServerGroup> {
-    return apiCreateGroup(toGroupInput(g, members, currentUserId, memberKeyMap), idemHeaders());
+    const id = (g as { id?: string }).id;
+    const input = { ...toGroupInput(g, members, currentUserId, memberKeyMap), ...(id ? { id } : {}) };
+    return apiCreateGroup(input as Parameters<typeof apiCreateGroup>[0], idemHeaders());
   },
   async updateGroup(groupId: string, u: Partial<Group>): Promise<ServerGroup> {
     return apiUpdateGroup(groupId, toGroupUpdate(u));
