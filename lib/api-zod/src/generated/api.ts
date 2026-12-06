@@ -2020,6 +2020,7 @@ export const CreateRecurringHeader = zod.object({
 
 
 export const CreateRecurringBody = zod.object({
+  "id": zod.string().optional(),
   "description": zod.string().min(1),
   "amount": zod.number(),
   "currency": zod.string(),
