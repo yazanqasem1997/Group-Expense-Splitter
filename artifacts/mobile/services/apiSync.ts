@@ -1014,7 +1014,9 @@ export const api = {
     r: Omit<RecurringExpense, "id" | "createdAt">,
     memberKeyMap: Record<string, Record<string, string>>,
   ): Promise<RecurringExpense> {
-    const created = await apiCreateRecurring(groupId, toRecurringInput(r, memberKeyMap), idemHeaders());
+    const id = (r as { id?: string }).id;
+    const input = { ...toRecurringInput(r, memberKeyMap), ...(id ? { id } : {}) };
+    const created = await apiCreateRecurring(groupId, input as Parameters<typeof apiCreateRecurring>[1], idemHeaders());
     return mapRecurring(created);
   },
   async updateRecurring(
