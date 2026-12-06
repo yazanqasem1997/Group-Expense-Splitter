@@ -11,4 +11,4 @@ jobs:
       - name: Install packages with the pinned pnpm
         run: npm install -g pnpm@10.26.1 && pnpm install --frozen-lockfile
       - name: Submit to TestFlight
-        run: npx --yes eas-cli@16 submit --platform ios --id 3c58fa82-1ab4-4230-8771-babd3fb22d3b --profile production --non-interactive 2>&1 | tail -40
+        run: npx --yes eas-cli@16 submit --platform ios --id a9895d56-2ac4-4b3d-a504-b38d4a7bc740 --profile production --non-interactive 2>&1 | tail -40
