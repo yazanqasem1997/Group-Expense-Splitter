@@ -124,6 +124,8 @@ router.post(
       const [row] = await db
         .insert(recurringExpensesTable)
         .values({
+          // The phone may pick the id so its copy and the server's match.
+          ...(b.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.id) ? { id: b.id } : {}),
           groupId,
           description: b.description,
           amount: String(b.amount),
