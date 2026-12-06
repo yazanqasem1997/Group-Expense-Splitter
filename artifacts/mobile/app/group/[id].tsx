@@ -296,9 +296,10 @@ export default function GroupDetailScreen() {
         // Opened from a link that asks for a tab (e.g. a reminder opens Balances).
         usedTabAtRef.current = tabAt ?? "";
         setTab(wantedTab as Tab);
-      } else {
-        setTab("expenses");
       }
+      // Otherwise keep the current tab: returning from a recurring bill, an
+      // expense or a form should not jump back to Expenses. A fresh visit to
+      // the group starts on Expenses anyway.
       setFabOpen(false);
       setFabCollapsed(false);
       fabScrollY.setValue(0);
