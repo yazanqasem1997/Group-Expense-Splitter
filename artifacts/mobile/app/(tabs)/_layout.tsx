@@ -284,9 +284,8 @@ function ClassicTabLayout() {
           },
         }}
         listeners={({ navigation }) => ({
-          focus: () => {
-            scrollRegistry.trigger("activity");
-          },
+          // No scroll-to-top on focus: coming back from a notification keeps
+          // your place. Tapping the tab again still scrolls to the top.
           tabPress: () => {
             if (navigation.isFocused()) scrollRegistry.trigger("activity");
           },
