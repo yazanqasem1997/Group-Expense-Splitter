@@ -23,7 +23,7 @@ import { useTheme } from "@/hooks/useTheme";
 
 export default function MembersScreen() {
   const { id, mode } = useLocalSearchParams<{ id: string; mode?: string }>();
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const {
     getGroupById, getMemberById, currentUser,
@@ -246,7 +246,7 @@ export default function MembersScreen() {
           m => m.name,
         ).map(letterGroup => (
           <View key={letterGroup.letter}>
-            <Text style={[styles.letterHeading, { color: colors.text }]}>{letterGroup.letter}</Text>
+            <Text style={[styles.letterHeading, { color: isDark ? colors.text : "#000000" }]}>{letterGroup.letter}</Text>
         {letterGroup.items.map(m => {
           const mid = m.id;
           const isMe = m.isCurrentUser;
@@ -255,29 +255,29 @@ export default function MembersScreen() {
             <Pressable disabled={isMe}
               key={mid}
               style={({ pressed }) => [
-                styles.memberRow,
-                { backgroundColor: colors.cardBg, borderColor: colors.border, opacity: pressed ? 0.85 : 1 },
-                
+                styles.friendRow,
+                {
+                  backgroundColor: colors.cardBg,
+                  borderColor: colors.border,
+                  shadowColor: colors.shadow,
+                  opacity: pressed ? 0.75 : 1,
+                },
               ]}
               onPress={() => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                 setSheetMemberId(mid);
               }}
             >
-              <Avatar
-                name={m.name}
-                color={m.avatarColor}
-                size={44}
-                imageUri={m.photo}
-              />
-              <View style={styles.memberInfo}>
-                <Text style={[styles.memberName, { color: colors.text }]}>
-                  {isMe ? "You" : m.name}
-                  {isMe && (
-                    <Text style={[styles.youTag, { color: colors.textTertiary }]}> (You)</Text>
-                  )}
+              <Avatar name={m.name} color={m.avatarColor} size={40} imageUri={m.photo} />
+              <View style={styles.friendRowBody}>
+                <Text style={[styles.friendRowName, { color: colors.text }]} numberOfLines={1}>
+                  {m.name}{isMe ? " (You)" : ""}
                 </Text>
+                {m.email ? (
+                  <Text style={[styles.friendRowMeta, { color: colors.textSecondary }]} numberOfLines={1}>{m.email}</Text>
+                ) : null}
               </View>
+              {!isMe && <Feather name="chevron-right" size={14} color={colors.textTertiary} />}
             </Pressable>
           );
         })}
@@ -346,7 +346,7 @@ export default function MembersScreen() {
                     <AmountText amount={owed} currency={group.currency} style={{ fontSize: 15, fontFamily: "Inter_600SemiBold", color: colors.positive }} />
                   </View>
                 ) : null}
-                {amAdmin ? (
+                {!sm.isCurrentUser ? (
                   <>
                     <Pressable
                       disabled={hasDebts}
@@ -375,11 +375,7 @@ export default function MembersScreen() {
                       </Text>
                     ) : null}
                   </>
-                ) : (
-                  <Text style={{ fontSize: 12, color: colors.textTertiary }}>
-                    Only group admins can remove people.
-                  </Text>
-                )}
+                ) : null}
               </View>
             </View>
           </Modal>
@@ -431,7 +427,19 @@ const styles = StyleSheet.create({
   },
   countBadgeText: { fontSize: 12, fontFamily: "Inter_700Bold" },
   list: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 20 },
-  letterHeading: { fontSize: 13, fontFamily: "Inter_700Bold", marginTop: 12, marginBottom: 6, marginLeft: 4 },
+  // Same as the friends list.
+  letterHeading: { fontSize: 13, fontFamily: "Inter_700Bold", marginTop: 8, marginBottom: 2, marginLeft: 4 },
+  friendRow: {
+    flexDirection: "row", alignItems: "center",
+    marginVertical: 3,
+    paddingHorizontal: 16, paddingVertical: 13, gap: 12, position: "relative",
+    borderRadius: 18, borderWidth: 1,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.06, shadowRadius: 8, elevation: 2,
+  },
+  friendRowBody: { flex: 1, minWidth: 0, gap: 2 },
+  friendRowName: { fontSize: 15, fontFamily: "Inter_500Medium" },
+  friendRowMeta: { fontSize: 12, fontFamily: "Inter_400Regular" },
   inviteList: { padding: 16, gap: 14 },
   inviteIntro: {
     flexDirection: "row", alignItems: "center", gap: 12,
