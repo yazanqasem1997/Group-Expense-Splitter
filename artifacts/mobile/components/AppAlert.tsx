@@ -21,9 +21,14 @@ export function AppAlert() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const [config, setConfig] = useState<AlertConfig | null>(null);
+  // The last menu shown, kept while the sheet animates out.
+  const [shown, setShown] = useState<AlertConfig | null>(null);
 
   useEffect(() => {
-    const unsub = subscribeAlert(setConfig);
+    const unsub = subscribeAlert(next => {
+      setConfig(next);
+      if (next) setShown(next);
+    });
     return () => { unsub(); };
   }, []);
 
@@ -39,8 +44,9 @@ export function AppAlert() {
     [dismiss]
   );
 
+  const view = config ?? shown;
   const hasCancelButton = config?.buttons.some(b => b.style === "cancel") ?? false;
-  const isSheet = config?.variant === "sheet";
+  const isSheet = view?.variant === "sheet";
 
   return (
     <Modal
@@ -54,13 +60,28 @@ export function AppAlert() {
         style={isSheet ? styles.sheetOverlay : styles.overlay}
         onPress={() => hasCancelButton && dismiss()}
       >
-        {isSheet && config
-          ? renderSheet(config, colors, insets.bottom, handleButton)
+        {isSheet && view
+          ? renderSheet(view, colors, insets.bottom, handleButton)
           : config
           ? renderAlert(config, colors, handleButton)
           : null}
       </Pressable>
     </Modal>
+  );
+}
+
+/** Rows of an action sheet. A ScrollView only when the list is long: a
+ *  ScrollView sizes itself a moment late, which made short menus jump. */
+function SheetBody({ scroll, children }: { scroll: boolean; children: React.ReactNode }) {
+  if (!scroll) return <View style={styles.sheetScrollContent}>{children}</View>;
+  return (
+    <ScrollView
+      style={styles.sheetScroll}
+      contentContainerStyle={styles.sheetScrollContent}
+      showsVerticalScrollIndicator={false}
+    >
+      {children}
+    </ScrollView>
   );
 }
 
@@ -161,11 +182,7 @@ function renderSheet(
         )}
       </View>
 
-      <ScrollView
-        style={styles.sheetScroll}
-        contentContainerStyle={styles.sheetScrollContent}
-        showsVerticalScrollIndicator={false}
-      >
+      <SheetBody scroll={actionButtons.length > 9}>
         {actionButtons.map((btn, i) => {
           const isDestructive = btn.style === "destructive";
           const tint = isDestructive ? "#F4615C" : colors.primary;
@@ -197,7 +214,7 @@ function renderSheet(
             </Pressable>
           );
         })}
-      </ScrollView>
+      </SheetBody>
 
       <Pressable
         style={({ pressed }) => [
