@@ -75,30 +75,14 @@ export default function NotificationsScreen({ onBack }: { onBack?: () => void } 
           Notifications are sent only when you are involved in the affected group expense,
           settlement, or comment. You will not receive activity alerts for unrelated items.
         </Text>
+        {/* Recommended: on for new users */}
+        <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Recommended</Text>
         <View style={[styles.section, { shadowColor: colors.shadow }]}>
-          <ToggleRow
-            icon="volume-2" iconBg={colors.tealTint} iconColor={colors.teal}
-            label="App sounds" sub="Chimes when you add, remove or settle"
-            value={!muted}
-            onToggle={() => setMuted(!muted)}
-          />
           <ToggleRow
             icon="plus-circle" iconBg={colors.primaryLight} iconColor={colors.primary}
             label="New expense" sub="When someone adds an expense"
             value={notifPrefs.expenseAdded}
             onToggle={() => updateNotifPref("expenseAdded", !notifPrefs.expenseAdded)}
-          />
-          <ToggleRow
-            icon="edit-3" iconBg={colors.primaryLight} iconColor={colors.primary}
-            label="Expense edits" sub="When an involved expense is edited"
-            value={notifPrefs.expenseEdited}
-            onToggle={() => updateNotifPref("expenseEdited", !notifPrefs.expenseEdited)}
-          />
-          <ToggleRow
-            icon="trash-2" iconBg={colors.dangerLight} iconColor={colors.danger}
-            label="Expense deletions" sub="When an involved expense is deleted"
-            value={notifPrefs.expenseDeleted}
-            onToggle={() => updateNotifPref("expenseDeleted", !notifPrefs.expenseDeleted)}
           />
           <ToggleRow
             icon="check-circle" iconBg={colors.tealTint} iconColor={colors.teal}
@@ -123,21 +107,51 @@ export default function NotificationsScreen({ onBack }: { onBack?: () => void } 
             label="Chat messages" sub="When someone writes in a group chat"
             value={notifPrefs.chat}
             onToggle={() => updateNotifPref("chat", !notifPrefs.chat)}
+            isLast
+          />
+        </View>
+
+        {/* More: off for new users, turn on if wanted */}
+        <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>More</Text>
+        <View style={[styles.section, { shadowColor: colors.shadow }]}>
+          <ToggleRow
+            icon="edit-3" iconBg={colors.primaryLight} iconColor={colors.primary}
+            label="Expense edits" sub="When an involved expense is edited"
+            value={notifPrefs.expenseEdited}
+            onToggle={() => updateNotifPref("expenseEdited", !notifPrefs.expenseEdited)}
           />
           <ToggleRow
-            icon="bell" iconBg={colors.primaryLight} iconColor={colors.primary}
-            label="Reminders" sub="A friendly nudge if you haven't split in a while"
-            value={notifPrefs.reminders}
-            onToggle={() => updateNotifPref("reminders", !notifPrefs.reminders)}
+            icon="trash-2" iconBg={colors.dangerLight} iconColor={colors.danger}
+            label="Expense deletions" sub="When an involved expense is deleted"
+            value={notifPrefs.expenseDeleted}
+            onToggle={() => updateNotifPref("expenseDeleted", !notifPrefs.expenseDeleted)}
           />
           <ToggleRow
             icon="message-square" iconBg={colors.accentTint} iconColor={colors.accent}
             label="Comments" sub="When someone comments on an expense"
             value={notifPrefs.comment}
             onToggle={() => updateNotifPref("comment", !notifPrefs.comment)}
+          />
+          <ToggleRow
+            icon="bell" iconBg={colors.primaryLight} iconColor={colors.primary}
+            label="Split nudges" sub="A friendly nudge if you haven't split in a while"
+            value={notifPrefs.reminders}
+            onToggle={() => updateNotifPref("reminders", !notifPrefs.reminders)}
             isLast
           />
         </View>
+
+        <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Sounds</Text>
+        <View style={[styles.section, { shadowColor: colors.shadow }]}>
+          <ToggleRow
+            icon="volume-2" iconBg={colors.tealTint} iconColor={colors.teal}
+            label="App sounds" sub="Chimes when you add, remove or settle"
+            value={!muted}
+            onToggle={() => setMuted(!muted)}
+            isLast
+          />
+        </View>
+        <View style={{ height: insets.bottom + 24 }} />
       </ScrollView>
     </View>
   );
@@ -154,6 +168,7 @@ const styles = StyleSheet.create({
   },
   backBtn: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
   headerTitle: { fontSize: 17, fontFamily: "Inter_600SemiBold" },
+  sectionTitle: { fontSize: 12, fontFamily: "Inter_500Medium", marginHorizontal: 22, marginTop: 20, marginBottom: -8 },
   section: {
     marginHorizontal: 16,
     marginTop: 16,
