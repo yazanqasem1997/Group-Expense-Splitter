@@ -1573,7 +1573,7 @@ const DEFAULT_NOTIF_PREFS: NotifPrefs = {
   reaction: false,
   friendRequest: true,
     chat: true,
-  reminders: true,
+  reminders: false,
 };
 
 function isExpenseParticipant(expense: Expense, memberId: string): boolean {
