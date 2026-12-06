@@ -36,6 +36,7 @@ const CURRENCIES = CURRENCY_LIST;
 import { useBiometric } from "@/context/BiometricContext";
 import { PRODUCT_NAME, SUPPORT_EMAIL, OPERATOR_DESCRIPTION, PURCHASES_LIVE } from "@/constants/brand";
 import { useTheme } from "@/hooks/useTheme";
+import { useAccountDrawer } from "@/context/AccountDrawerContext";
 
 
 // CURRENCIES is now sourced from AppContext so all world currencies are included
@@ -221,13 +222,18 @@ export function AccountScreenContent({
     };
     try {
       await Linking.openURL(urls[mailbox]);
+      return true;
     } catch {
       const appName = mailbox === "gmail" ? "Gmail" : mailbox === "outlook" ? "Outlook" : "a mail app";
         showAlert("Email app unavailable", `We couldn't open ${appName}. Choose another mailbox or email ${SUPPORT_EMAIL} manually.`);
+      return false;
     }
   }, []);
 
-  const showMailboxPrompt = useCallback(() => {
+  const { openDrawer } = useAccountDrawer();
+  // `after` runs once a mailbox is picked or the prompt is cancelled (used to
+  // bring the settings drawer back, so it is there when you return from mail).
+  const showMailboxPrompt = useCallback((after?: () => void) => {
     showAlert(
       "Choose a mailbox",
       "Choose which mailbox to use for your message.",
@@ -235,22 +241,22 @@ export function AccountScreenContent({
         {
           text: "Default mail app",
           onPress: () => {
-            void handleOpenMailbox("default", "Split Mate help and feedback", "Hi Split Mate support,\n\nI need help with:\n\n");
+            void handleOpenMailbox("default", "Split Mate help and feedback", "Hi Split Mate support,\n\nI need help with:\n\n").then(opened => { if (opened) after?.(); });
           },
         },
         {
           text: "Gmail",
           onPress: () => {
-            void handleOpenMailbox("gmail", "Split Mate help and feedback", "Hi Split Mate support,\n\nI need help with:\n\n");
+            void handleOpenMailbox("gmail", "Split Mate help and feedback", "Hi Split Mate support,\n\nI need help with:\n\n").then(opened => { if (opened) after?.(); });
           },
         },
         {
           text: "Outlook",
           onPress: () => {
-            void handleOpenMailbox("outlook", "Split Mate help and feedback", "Hi Split Mate support,\n\nI need help with:\n\n");
+            void handleOpenMailbox("outlook", "Split Mate help and feedback", "Hi Split Mate support,\n\nI need help with:\n\n").then(opened => { if (opened) after?.(); });
           },
         },
-        { text: "Cancel", style: "cancel" },
+        { text: "Cancel", style: "cancel", onPress: () => after?.() },
       ],
     );
   }, [handleOpenMailbox]);
@@ -259,11 +265,13 @@ export function AccountScreenContent({
     if (onClose) {
       onClose();
       // Let the drawer finish closing before presenting the centered alert.
-      setTimeout(showMailboxPrompt, 260);
+      // Reopen the drawer afterwards, so coming back from the mail app lands
+      // in settings again rather than on the tab underneath.
+      setTimeout(() => showMailboxPrompt(() => setTimeout(openDrawer, 300)), 260);
       return;
     }
     showMailboxPrompt();
-  }, [onClose, showMailboxPrompt]);
+  }, [onClose, showMailboxPrompt, openDrawer]);
 
   const handleLegalNavigate = useCallback((path: "/legal/terms" | "/legal/privacy") => {
     if (onMainNavigate) {
