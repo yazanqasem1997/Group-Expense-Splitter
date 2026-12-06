@@ -3605,7 +3605,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const addRecurringExpense = useCallback(
     (r: Omit<RecurringExpense, "id" | "createdAt">): RecurringExpense => {
-      const newR: RecurringExpense = { ...r, id: genId(), createdAt: new Date().toISOString() };
+      // Same id on the phone and the server, so the row is not replaced later.
+      const newR: RecurringExpense = { ...r, id: Crypto.randomUUID(), createdAt: new Date().toISOString() };
       const updated = [...recurringExpenses, newR];
       setRecurringExpenses(updated);
       saveRecurring(updated);
@@ -3618,7 +3619,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         body: `"${r.description}" will repeat ${r.frequency}${grp ? ` in ${grp.name}` : ""}`,
       });
       runServerSync(
-        () => api.createRecurring(r.groupId, r, stateRef.current.memberKeyMap),
+        () => api.createRecurring(r.groupId, { ...r, id: newR.id } as typeof r, stateRef.current.memberKeyMap),
         { errorMessage: "Couldn't create recurring schedule." },
       );
       return newR;
