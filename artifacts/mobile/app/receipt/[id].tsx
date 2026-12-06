@@ -1118,6 +1118,7 @@ export default function ReceiptReviewScreen() {
                        />
                      </View>
                   </View>
+                  <Text style={[styles.claimHint, { color: colors.textSecondary }]}>Who had this? Tap to pick</Text>
                   <View style={styles.memberPicker}>
                      {(() => {
                         const memberKeys = orderedGroupMembers.map((member) => getMemberKeyForGroup(member.id, groupId));
@@ -1129,16 +1130,17 @@ export default function ReceiptReviewScreen() {
                            accessibilityRole="button"
                            accessibilityLabel={allSelected ? "Clear all item claims" : "Claim item for everyone"}
                            accessibilityState={{ selected: allSelected }}
+                           hitSlop={6}
                            style={[
                              styles.memberChip,
                              styles.allMemberChip,
                              {
-                               borderColor: allSelected ? colors.primary : colors.border,
+                               borderColor: allSelected ? colors.primary : "transparent",
                                backgroundColor: allSelected ? colors.primary : "transparent",
                              },
                            ]}
                          >
-                           <Text style={[styles.memberChipText, { color: allSelected ? "#fff" : colors.textSecondary }]}>
+                           <Text style={[styles.memberChipText, { color: allSelected ? "#fff" : colors.primary }]}>
                              All
                            </Text>
                          </Pressable>
@@ -1153,15 +1155,18 @@ export default function ReceiptReviewScreen() {
                           onPress={() => void toggleClaim(item.id, memberKey)}
                           accessibilityRole="button"
                           accessibilityState={{ selected }}
+                          hitSlop={4}
                           style={[
                             styles.memberChip,
                             {
-                              borderColor: selected ? colors.primary : colors.border,
+                              borderColor: selected ? colors.primary : colors.textTertiary,
+                              borderStyle: selected ? "solid" : "dashed",
                               backgroundColor: selected ? colors.primary : "transparent",
                             },
                           ]}
                         >
-                          <Text style={[styles.memberChipText, { color: selected ? "#fff" : colors.textSecondary }]}>
+                          {selected && <Feather name="check" size={11} color="#fff" />}
+                          <Text style={[styles.memberChipText, { color: selected ? "#fff" : colors.text }]}>
                            {member.isCurrentUser ? "You" : shortName(member.name)}
                           </Text>
                         </Pressable>
@@ -1399,10 +1404,11 @@ const styles = StyleSheet.create({
   itemAmount: { width: 74, minHeight: 34, fontSize: 14, textAlign: "left", paddingHorizontal: 7, paddingVertical: 5, borderRadius: 8, borderWidth: 1 },
   smallItemInput: { width: 74, minHeight: 34, borderWidth: 1, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 5, fontSize: 14 },
   itemWarning: { fontSize: 11, lineHeight: 15, marginTop: 4 },
-  memberPicker: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 5, marginTop: 4 },
-  memberChip: { borderRadius: 10, borderWidth: 1, paddingHorizontal: 8, paddingVertical: 3 },
-  allMemberChip: { minWidth: 34, alignItems: "center" },
-  memberChipText: { fontSize: 11, fontWeight: "700" },
+  claimHint: { fontSize: 11, marginTop: 6 },
+  memberPicker: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 4 },
+  memberChip: { flexDirection: "row", alignItems: "center", gap: 3, borderRadius: 12, borderWidth: 1, paddingHorizontal: 9, paddingVertical: 4 },
+  allMemberChip: { minWidth: 34, justifyContent: "center" },
+  memberChipText: { fontSize: 12, fontWeight: "600" },
   totalRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 9 },
   totalName: { fontSize: 15, fontWeight: "600" },
   totalAmount: { fontSize: 15, fontWeight: "700" },
