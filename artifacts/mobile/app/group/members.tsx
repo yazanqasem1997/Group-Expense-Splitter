@@ -1,5 +1,6 @@
 import { showAlert } from "@/hooks/alertStore";
 import { shortName } from "@/utils/format";
+import { groupByLetter } from "@/utils/alphabet";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { router, useLocalSearchParams } from "expo-router";
@@ -66,14 +67,25 @@ export default function MembersScreen() {
   const memberCount = group.memberIds.length;
   const groupPendingInvites = getGroupPendingInvites(group.id);
   const pendingEmails = new Set(groupPendingInvites.map(invite => invite.invitedEmail.toLowerCase()));
-  const availableFriends = members.filter(
-    member =>
-      !member.isCurrentUser &&
-      member.id !== currentUser.id &&
-      !member.isPending &&
-      !group.memberIds.includes(member.id) &&
-      Boolean(member.email),
+  const memberEmails = new Set(
+    group.memberIds
+      .map(mid => getMemberById(mid)?.email?.toLowerCase())
+      .filter((e): e is string => !!e),
   );
+  const myEmail = currentUser.email?.toLowerCase();
+  const seenEmails = new Set<string>();
+  const availableFriends = members
+    // Prefer the copy linked to a real account when the same email appears twice.
+    .slice()
+    .sort((a, b) => Number(!!(b as { userId?: string }).userId) - Number(!!(a as { userId?: string }).userId))
+    .filter(member => {
+      const email = member.email?.toLowerCase();
+      if (!email || member.isCurrentUser || member.id === currentUser.id || member.isPending) return false;
+      if (group.memberIds.includes(member.id) || memberEmails.has(email) || email === myEmail) return false;
+      if (seenEmails.has(email)) return false;
+      seenEmails.add(email);
+      return true;
+    });
 
   function toggleFriend(memberId: string) {
     if (isSending) return;
@@ -227,12 +239,17 @@ export default function MembersScreen() {
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.list}>
         {/* Members */}
-        {(() => null)()}
-        {group.memberIds.map((mid, idx) => {
-          const m = getMemberById(mid);
-          if (!m) return null;
+        {groupByLetter(
+          group.memberIds
+            .map(mid => getMemberById(mid))
+            .filter((m): m is NonNullable<ReturnType<typeof getMemberById>> => !!m),
+          m => m.name,
+        ).map(letterGroup => (
+          <View key={letterGroup.letter}>
+            <Text style={[styles.letterHeading, { color: colors.text }]}>{letterGroup.letter}</Text>
+        {letterGroup.items.map(m => {
+          const mid = m.id;
           const isMe = m.isCurrentUser;
-          const isLast = idx === group.memberIds.length - 1 && pendingInvites.length === 0;
 
           return (
             <Pressable disabled={isMe}
@@ -264,6 +281,8 @@ export default function MembersScreen() {
             </Pressable>
           );
         })}
+          </View>
+        ))}
 
         {/* Pending invites */}
         {pendingInvites.length > 0 && (
@@ -356,7 +375,11 @@ export default function MembersScreen() {
                       </Text>
                     ) : null}
                   </>
-                ) : null}
+                ) : (
+                  <Text style={{ fontSize: 12, color: colors.textTertiary }}>
+                    Only group admins can remove people.
+                  </Text>
+                )}
               </View>
             </View>
           </Modal>
@@ -407,7 +430,8 @@ const styles = StyleSheet.create({
     borderRadius: 10, minWidth: 24, alignItems: "center",
   },
   countBadgeText: { fontSize: 12, fontFamily: "Inter_700Bold" },
-  list: { paddingHorizontal: 16, paddingBottom: 20 },
+  list: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 20 },
+  letterHeading: { fontSize: 13, fontFamily: "Inter_700Bold", marginTop: 12, marginBottom: 6, marginLeft: 4 },
   inviteList: { padding: 16, gap: 14 },
   inviteIntro: {
     flexDirection: "row", alignItems: "center", gap: 12,
