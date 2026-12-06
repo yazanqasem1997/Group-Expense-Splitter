@@ -408,9 +408,10 @@ router.delete(
       res.status(404).json({ error: "Group not found" });
       return;
     }
-    const selfLeave = m.member?.memberKey === memberKey;
-    if (!m.isAdmin && !selfLeave) {
-      res.status(403).json({ error: "Admin required" });
+    // Any member may remove someone (or leave). The app only offers it once
+    // that person's balance in the group is zero.
+    if (!m.isMember) {
+      res.status(403).json({ error: "Forbidden" });
       return;
     }
 
