@@ -1,6 +1,8 @@
 import nodemailer from "nodemailer";
 import { logger } from "./logger";
 import { isOptedOut, unsubscribeUrl } from "./unsubscribe";
+// Where replies and support questions go. The infosplitmate.com mailbox was closed in Dec 2026.
+const SUPPORT_INBOX = (process.env.SUPPORT_REPLY_TO || "split.mate.support.it@gmail.com").trim();
 const OPEN_URL = `${(process.env.PUBLIC_APP_URL || "https://api.infosplitmate.com").replace(/\/$/, "")}/api/open`;
 
 type GroupInvitationEmail = {
@@ -69,15 +71,15 @@ async function sendGmailEmail(message: EmailMessage): Promise<void> {
   const unsub = unsubscribeUrl(message.to);
   message = {
     ...message,
-    text: `${message.text}\n\n---\nSplit Mate · support@infosplitmate.com\nNotification settings: ${OPEN_URL}?to=settings/notifications\nDon't want these emails? Unsubscribe: ${unsub}`,
-    html: `${message.html}<p style="font-size:12px;color:#7D9599;margin-top:24px">Split Mate · <a href="mailto:support@infosplitmate.com" style="color:#7D9599">support@infosplitmate.com</a><br><a href="${OPEN_URL}?to=settings/notifications" style="color:#7D9599">Notification settings</a> · Don't want these emails? <a href="${unsub}" style="color:#7D9599">Stop these emails</a></p>`,
+    text: `${message.text}\n\n---\nSplit Mate · split.mate.support.it@gmail.com\nNotification settings: ${OPEN_URL}?to=settings/notifications\nDon't want these emails? Unsubscribe: ${unsub}`,
+    html: `${message.html}<p style="font-size:12px;color:#7D9599;margin-top:24px">Split Mate · <a href="mailto:split.mate.support.it@gmail.com" style="color:#7D9599">split.mate.support.it@gmail.com</a><br><a href="${OPEN_URL}?to=settings/notifications" style="color:#7D9599">Notification settings</a> · Don't want these emails? <a href="${unsub}" style="color:#7D9599">Stop these emails</a></p>`,
   };
   // Preferred: send over HTTPS with Resend (works where SMTP ports are blocked, e.g. Railway).
   const resendKey = process.env.RESEND_API_KEY?.trim();
   if (resendKey) {
     assertSafeHeaderValue(message.to, "recipient");
     const fromAddr = (process.env.RESEND_FROM_EMAIL || process.env.SUPPORT_EMAIL_ALIAS || "").trim();
-    const replyAddr = (process.env.SUPPORT_EMAIL_ALIAS || fromAddr).trim();
+    const replyAddr = SUPPORT_INBOX;
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
@@ -117,7 +119,7 @@ async function sendGmailEmail(message: EmailMessage): Promise<void> {
     await transporter.sendMail({
       // Shown as the support address; Gmail uses it when it is set up under "Send mail as" for this account.
       from: `Split Mate <${(process.env.SUPPORT_EMAIL_ALIAS || "support@infosplitmate.com").trim()}>`,
-      replyTo: (process.env.SUPPORT_EMAIL_ALIAS || "support@infosplitmate.com").trim(),
+      replyTo: SUPPORT_INBOX,
       to: message.to,
       subject: message.subject,
       text: message.text,

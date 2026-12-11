@@ -3,14 +3,14 @@ export const LEGAL = {
  "meta": {
   "LEGAL_LAST_UPDATED": "November 17, 2026",
   "OPERATOR_DESCRIPTION": "an individual developer based in the United Arab Emirates",
-  "SUPPORT_EMAIL": "support@infosplitmate.com"
+  "SUPPORT_EMAIL": "split.mate.support.it@gmail.com"
  },
  "privacy": [
   {
    "heading": "1. Who we are",
    "paragraphs": [
     "Split Mate is a shared-expense app operated by an individual developer based in the United Arab Emirates (“Split Mate,” “we,” “us”). This Privacy Policy explains what information Split Mate collects, why, who it is shared with, and the choices you have.",
-    "For privacy questions or requests, contact support@infosplitmate.com. You can also email to unsubscribe from invitation or reminder emails, or use the “Stop these emails” link at the bottom of any of them."
+    "For privacy questions or requests, contact split.mate.support.it@gmail.com. You can also email to unsubscribe from invitation or reminder emails, or use the “Stop these emails” link at the bottom of any of them."
    ]
   },
   {
@@ -83,7 +83,7 @@ export const LEGAL = {
   {
    "heading": "9. Your rights",
    "paragraphs": [
-    "Depending on where you live — including under the UAE Personal Data Protection Law (Federal Decree-Law No. 45 of 2021) and, for users in the EU or UK, the GDPR — you may have the right to access, correct, delete, or export your information, and to object to or restrict certain uses. You can edit most information in the app, or email support@infosplitmate.com. We may need to confirm your identity first.",
+    "Depending on where you live — including under the UAE Personal Data Protection Law (Federal Decree-Law No. 45 of 2021) and, for users in the EU or UK, the GDPR — you may have the right to access, correct, delete, or export your information, and to object to or restrict certain uses. You can edit most information in the app, or email split.mate.support.it@gmail.com. We may need to confirm your identity first.",
     "You can also complain to the data-protection authority where you live."
    ]
   },
@@ -91,7 +91,7 @@ export const LEGAL = {
    "heading": "10. Children",
    "paragraphs": [
     "You must be at least 13 years old to use Split Mate (16 in the European Union and the United Kingdom, or the higher minimum age where you live). If you are under 18, you need permission from a parent or guardian, who is responsible for your use of the app.",
-    "We do not knowingly collect information from children under 13. If you believe a child under 13 has created an account, contact support@infosplitmate.com and we will delete it."
+    "We do not knowingly collect information from children under 13. If you believe a child under 13 has created an account, contact split.mate.support.it@gmail.com and we will delete it."
    ]
   },
   {
@@ -199,7 +199,7 @@ export const LEGAL = {
   {
    "heading": "13. Contact",
    "paragraphs": [
-    "Questions about these Terms? Email support@infosplitmate.com."
+    "Questions about these Terms? Email split.mate.support.it@gmail.com."
    ]
   }
  ]
