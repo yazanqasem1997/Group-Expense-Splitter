@@ -4,7 +4,7 @@ import { LEGAL } from "../lib/legalPages.generated";
 const router: IRouter = Router();
 type Section = { heading: string; paragraphs?: readonly string[]; bullets?: readonly string[] };
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const link = (s: string) => esc(s).replace(/support@infosplitmate\.com/g, '<a href="mailto:support@infosplitmate.com">support@infosplitmate.com</a>');
+const link = (s: string) => esc(s).split(LEGAL.meta.SUPPORT_EMAIL).join(`<a href="mailto:${LEGAL.meta.SUPPORT_EMAIL}">${LEGAL.meta.SUPPORT_EMAIL}</a>`);
 
 function page(title: string, intro: string, body: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Split Mate</title>

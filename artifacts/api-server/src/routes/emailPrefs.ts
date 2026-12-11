@@ -10,11 +10,11 @@ router.get("/email/unsubscribe", async (req, res): Promise<void> => {
   const t = String(req.query.t ?? "");
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   if (!email || !verifyUnsubscribe(email, t)) {
-    res.status(400).send(page("Link not valid", "This unsubscribe link is incomplete or has expired. Email support@infosplitmate.com and we'll stop the emails for you."));
+    res.status(400).send(page("Link not valid", "This unsubscribe link is incomplete or has expired. Email split.mate.support.it@gmail.com and we'll stop the emails for you."));
     return;
   }
   await optOut(email);
-  res.send(page("You're unsubscribed", "We won't send any more invitation or reminder emails to this address. Questions? Email support@infosplitmate.com."));
+  res.send(page("You're unsubscribed", "We won't send any more invitation or reminder emails to this address. Questions? Email split.mate.support.it@gmail.com."));
 });
 
 export default router;
