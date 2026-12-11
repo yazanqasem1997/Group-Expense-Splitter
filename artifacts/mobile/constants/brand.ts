@@ -1,6 +1,6 @@
 export const PRODUCT_NAME = "Split Mate";
 export const PRODUCT_TAGLINE = "Split the bill, keep the friendship";
-export const SUPPORT_EMAIL = "support@infosplitmate.com";
+export const SUPPORT_EMAIL = "split.mate.support.it@gmail.com";
 
 /** Operator details shown in the legal documents. */
 export const OPERATOR_DESCRIPTION = "an individual developer based in the United Arab Emirates";
