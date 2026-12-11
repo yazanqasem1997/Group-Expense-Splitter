@@ -42,7 +42,7 @@ async function readInbox(since: Date): Promise<Email[] | null> {
   const own = process.env.SUPPORT_EMAIL_ADDRESS?.trim();
   const user = own || process.env.GMAIL_SMTP_USER?.trim();
   const pass = (own ? process.env.SUPPORT_EMAIL_APP_PASSWORD : process.env.GMAIL_SMTP_APP_PASSWORD)?.replace(/\s+/g, "");
-  const supportAddress = (process.env.SUPPORT_EMAIL_ALIAS || "support@infosplitmate.com").trim();
+  const supportAddress = (process.env.SUPPORT_EMAIL_ALIAS || "split.mate.support.it@gmail.com").trim();
   if (!user || !pass) return null;
   const client = new ImapFlow({ host: "imap.gmail.com", port: 993, secure: true, auth: { user, pass }, logger: false });
   const emails: Email[] = [];

@@ -118,7 +118,7 @@ async function sendGmailEmail(message: EmailMessage): Promise<void> {
   try {
     await transporter.sendMail({
       // Shown as the support address; Gmail uses it when it is set up under "Send mail as" for this account.
-      from: `Split Mate <${(process.env.SUPPORT_EMAIL_ALIAS || "support@infosplitmate.com").trim()}>`,
+      from: `Split Mate <${(process.env.SUPPORT_EMAIL_ALIAS || SUPPORT_INBOX).trim()}>`,
       replyTo: SUPPORT_INBOX,
       to: message.to,
       subject: message.subject,
