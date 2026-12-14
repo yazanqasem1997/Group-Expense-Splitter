@@ -16,6 +16,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, toUserMessage } from "@/services/apiSync";
 import { showAlert } from "@/hooks/alertStore";
+import { PURCHASES_LIVE } from "@/constants/brand";
 import { useTheme } from "@/hooks/useTheme";
 import { ScanAllowance } from "@/components/ScanAllowance";
 import { addPendingScan } from "@/utils/pendingScans";
@@ -149,7 +150,15 @@ export default function NewReceiptScreen() {
         return;
       }
       if ((error as { status?: number } | null)?.status === 402) {
-        router.replace({ pathname: "/plus", params: { reason: "scans", groupId } });
+        if (PURCHASES_LIVE) {
+          router.replace({ pathname: "/plus", params: { reason: "scans", groupId } });
+        } else {
+          showAlert(
+            "Monthly scan limit reached",
+            "You've used this month's receipt scans. You can still add this expense by hand.",
+            [{ text: "OK", onPress: () => router.back() }],
+          );
+        }
         return;
       }
       Alert.alert("Receipt scan failed", receiptScanErrorMessage(error), [
