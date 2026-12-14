@@ -812,15 +812,18 @@ export default function GroupDetailScreen() {
 
   async function handleExport() {
     if (!group) return;
-    try {
-      const usage = await getScanUsage({ groupId: id });
-      if (usage.plan === "free") {
-        router.push({ pathname: "/plus", params: { reason: "export", groupId: id } });
+    // Export is free for everyone until paid plans are switched on.
+    if (PURCHASES_LIVE) {
+      try {
+        const usage = await getScanUsage({ groupId: id });
+        if (usage.plan === "free") {
+          router.push({ pathname: "/plus", params: { reason: "export", groupId: id } });
+          return;
+        }
+      } catch {
+        showAlert("Couldn't check your plan", "Check your connection and try again.");
         return;
       }
-    } catch {
-      showAlert("Couldn't check your plan", "Check your connection and try again.");
-      return;
     }
     const input = {
       groupName: group.name,
