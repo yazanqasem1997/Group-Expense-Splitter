@@ -342,33 +342,78 @@ export default function LandingScreen() {
     }
   }, [signUp, emailAddress, password]);
 
+  // Clerk can drop an unfinished sign-up, for example while the user is in
+  // their mail app fetching the code. Clerk then answers "No sign up attempt
+  // was found". Start the sign-up again and send a fresh code instead of
+  // leaving the user stuck on that error.
+  const isLostSignUp = (err: unknown): boolean => {
+    if (!err) return false;
+    let text = "";
+    try {
+      text = `${(err as { message?: string }).message ?? ""} ${JSON.stringify(err)}`;
+    } catch {
+      text = String(err);
+    }
+    return /resource_not_found|no sign ?up attempt|sign_up.*not.*found/i.test(text);
+  };
+
+  const restartSignUp = useCallback(async (): Promise<boolean> => {
+    const { error } = await signUp.password({ emailAddress, password });
+    if (error) return false;
+    await signUp.verifications.sendEmailCode();
+    setCode("");
+    setFormError("Your sign-up timed out, so we sent you a new code. Please enter the newest code.");
+    return true;
+  }, [signUp, emailAddress, password]);
+
   const handleVerifySignUp = useCallback(async () => {
     setFormError(null);
     try {
-      await signUp.verifications.verifyEmailCode({ code });
+      const res = await signUp.verifications.verifyEmailCode({ code });
+      const verifyError = (res as { error?: unknown } | undefined)?.error;
+      if (isLostSignUp(verifyError)) {
+        if (!(await restartSignUp())) setFormError(GENERIC_ERROR);
+        return;
+      }
       if (signUp.status === "complete") {
         setFinalizing(true);
         await signUp.finalize();
-      } else {
+      } else if (!verifyError) {
         setFormError(
           "We couldn't finish creating your account. Please double-check the code and try again.",
         );
       }
-    } catch {
+    } catch (err) {
+      if (isLostSignUp(err)) {
+        try {
+          if (await restartSignUp()) return;
+        } catch {
+          // fall through to the generic message
+        }
+      }
       setFormError(GENERIC_ERROR);
     } finally {
       setFinalizing(false);
     }
-  }, [signUp, code]);
+  }, [signUp, code, restartSignUp]);
 
   const handleResendCode = useCallback(async () => {
     setFormError(null);
     try {
-      await signUp.verifications.sendEmailCode();
-    } catch {
+      const res = await signUp.verifications.sendEmailCode();
+      const sendError = (res as { error?: unknown } | undefined)?.error;
+      if (isLostSignUp(sendError) && !(await restartSignUp())) setFormError(GENERIC_ERROR);
+    } catch (err) {
+      if (isLostSignUp(err)) {
+        try {
+          if (await restartSignUp()) return;
+        } catch {
+          // fall through to the generic message
+        }
+      }
       setFormError(GENERIC_ERROR);
     }
-  }, [signUp]);
+  }, [signUp, restartSignUp]);
 
   // ── Google SSO (sign in + sign up) ────────────────────────────────────
   const handleGoogle = useCallback(async () => {
@@ -562,6 +607,7 @@ export default function LandingScreen() {
       keyboardType?: "email-address" | "numeric" | "default";
       error?: string | null;
       autoFocus?: boolean;
+      oneTimeCode?: boolean;
     },
   ) => (
     <View style={styles.fieldWrap}>
@@ -578,6 +624,8 @@ export default function LandingScreen() {
           autoCorrect={false}
           keyboardType={opts.keyboardType ?? "default"}
           autoFocus={opts.autoFocus}
+          textContentType={opts.oneTimeCode ? "oneTimeCode" : undefined}
+          autoComplete={opts.oneTimeCode ? "one-time-code" : undefined}
           editable={!busy}
         />
         {opts.secure && (
@@ -670,6 +718,7 @@ export default function LandingScreen() {
             keyboardType: "numeric",
             error: codeFieldError,
             autoFocus: true,
+            oneTimeCode: true,
           })}
 
         {globalError ? (
