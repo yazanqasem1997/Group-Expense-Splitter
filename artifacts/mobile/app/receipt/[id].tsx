@@ -2,7 +2,7 @@ import { Feather } from "@expo/vector-icons";
 import { shortName } from "@/utils/format";
 import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -73,6 +73,11 @@ const discountAmount = (
   return amount === 0 ? null : amount;
 };
 
+// Receipts saved in the last few seconds. If the same receipt was opened twice
+// (e.g. from the "Receipt ready" notification and the scan screen), the copy left
+// underneath closes itself once the other one has been saved.
+const recentlySavedReceipts = new Map<string, number>();
+
 const withClaimedMembers = (
   receipt: ReceiptSession,
   itemId: string,
@@ -97,6 +102,7 @@ export default function ReceiptReviewScreen() {
     getGroupById,
     getMemberKeyForGroup,
     addExpense,
+    updateExpense,
   } = useApp();
   const [receipt, setReceipt] = useState<ReceiptSession | null>(null);
   const [loading, setLoading] = useState(true);
@@ -115,6 +121,17 @@ export default function ReceiptReviewScreen() {
   const [taxMode, setTaxMode] = useState<AdjustmentMode>("value");
   const [taxText, setTaxText] = useState("");
   const adjustmentsInitializedRef = useRef(false);
+  // VAT and tip as first read from the receipt, before any edits.
+  const scannedExtrasRef = useRef<{ tax: number | null; tip: number | null }>({ tax: null, tip: null });
+  const savedHereRef = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      const savedAt = id ? recentlySavedReceipts.get(String(id)) : undefined;
+      if (!savedHereRef.current && savedAt && Date.now() - savedAt < 15000 && router.canGoBack()) {
+        router.back();
+      }
+    }, [id]),
+  );
   const payerInitializedRef = useRef(false);
   const claimVersionsRef = useRef<Record<string, number>>({});
   // Latest claims per item as shown on screen (taps update this instantly, so
@@ -213,15 +230,11 @@ export default function ReceiptReviewScreen() {
     setTotalText(next.total == null ? "" : String(next.total));
     if (!adjustmentsInitializedRef.current) {
       setTipText(next.tip == null ? "" : String(next.tip));
-      {
-        // VAT already inside the item prices: don't add it on top when splitting.
-        const itemsSum = (next.items ?? []).reduce((s: number, it: { amount?: number | null }) => s + (it.amount ?? 0), 0);
-        const tol = next.total != null ? Math.max(0.05, Math.abs(next.total) * 0.005) : 0;
-        const vatInside = next.tax != null && next.tax > 0 && next.total != null
-          && Math.abs(itemsSum - next.total) <= tol
-          && Math.abs(itemsSum + next.tax - next.total) > tol;
-        setTaxText(next.tax == null || vatInside ? "" : String(next.tax));
-      }
+      // Always show the VAT that was read. Whether it is already inside the item
+      // prices is worked out from the numbers (see extrasIncluded), so it is
+      // shown to the user but never counted twice.
+      setTaxText(next.tax == null ? "" : String(next.tax));
+      scannedExtrasRef.current = { tax: next.tax ?? null, tip: next.tip ?? null };
       adjustmentsInitializedRef.current = true;
     }
     setItemDrafts(
@@ -312,6 +325,40 @@ export default function ReceiptReviewScreen() {
 
   const tipAmount = adjustmentAmount(tipText, tipMode, positiveItemSubtotal);
   const taxAmount = adjustmentAmount(taxText, taxMode, positiveItemSubtotal);
+
+  // Receipts often print VAT (and sometimes service/tip) as information when it is
+  // already inside the item prices. If the items already reach the printed total
+  // without it, treat it as included: show it, but don't add it again. Only the
+  // values read from the receipt can be "included"; anything the user adds by
+  // hand is always added on top.
+  const extrasIncluded = useMemo(() => {
+    const none = { tax: false, tip: false };
+    if (!receipt) return none;
+    const amounts = receipt.items.map((item) =>
+      numberOrNull(itemDrafts[item.id]?.amount ?? (item.amount == null ? "" : String(item.amount)), true),
+    );
+    if (amounts.length === 0 || amounts.some((amount) => amount == null)) return none;
+    const total = numberOrNull(totalText) ?? receipt.total;
+    if (total == null) return none;
+    const itemsSum = amounts.reduce((sum: number, amount) => sum + (amount ?? 0), 0) + (manualDiscountAmount ?? 0);
+    const fromScan = (text: string, mode: AdjustmentMode, scanned: number | null) =>
+      mode === "value" && scanned != null && scanned > 0 && numberOrNull(text) === roundMoney(scanned);
+    const canIncludeTax = fromScan(taxText, taxMode, scannedExtrasRef.current.tax);
+    const canIncludeTip = fromScan(tipText, tipMode, scannedExtrasRef.current.tip);
+    const options = [
+      { tax: false, tip: false },
+      { tax: canIncludeTax, tip: false },
+      { tax: false, tip: canIncludeTip },
+      { tax: canIncludeTax, tip: canIncludeTip },
+    ];
+    for (const option of options) {
+      const calculated = itemsSum + (option.tax ? 0 : taxAmount) + (option.tip ? 0 : tipAmount);
+      if (Math.abs(roundMoney(total - calculated)) <= 0.02) return option;
+    }
+    return none;
+  }, [itemDrafts, manualDiscountAmount, receipt, taxAmount, taxMode, taxText, tipAmount, tipMode, tipText, totalText]);
+  const effectiveTax = extrasIncluded.tax ? 0 : taxAmount;
+  const effectiveTip = extrasIncluded.tip ? 0 : tipAmount;
 
   const updateReceiptAdjustment = useCallback(
     async (field: "tax" | "tip", text: string, mode: AdjustmentMode) => {
@@ -574,12 +621,12 @@ export default function ReceiptReviewScreen() {
       });
     });
     allocateProportionally(totals, manualDiscountAmount ?? 0);
-    allocateProportionally(totals, taxAmount);
-    allocateProportionally(totals, tipAmount);
+    allocateProportionally(totals, effectiveTax);
+    allocateProportionally(totals, effectiveTip);
     return Object.entries(totals)
       .map(([memberKey, amount]) => ({ memberKey, amount, member: memberForKey(memberKey) }))
       .sort((a, b) => b.amount - a.amount);
-  }, [itemDrafts, manualDiscountAmount, memberForKey, receipt, taxAmount, tipAmount]);
+  }, [itemDrafts, manualDiscountAmount, memberForKey, receipt, effectiveTax, effectiveTip]);
 
   const reviewStatus = useMemo(() => {
     if (!receipt) return { label: "Insufficient information", color: colors.warning, difference: null as number | null };
@@ -593,16 +640,16 @@ export default function ReceiptReviewScreen() {
     const itemTotal = roundMoney(
       knownAmounts.reduce((sum, amount) => sum + amount, 0)
       + (manualDiscountAmount ?? 0)
-      + taxAmount
-      + tipAmount,
+      + effectiveTax
+      + effectiveTip,
     );
     const total = numberOrNull(totalText) ?? receipt.total;
     if (total == null) return { label: "Insufficient information", color: colors.warning, difference: null };
     const difference = roundMoney(total - itemTotal);
-    return Math.abs(difference) <= 0.01
+    return Math.abs(difference) <= 0.02
       ? { label: "Balanced", color: colors.success, difference }
       : { label: "Mismatch — review amounts", color: colors.danger, difference };
-  }, [colors.danger, colors.success, colors.warning, itemDrafts, manualDiscountAmount, receipt, taxAmount, tipAmount, totalText]);
+  }, [colors.danger, colors.success, colors.warning, itemDrafts, manualDiscountAmount, receipt, effectiveTax, effectiveTip, totalText]);
 
   const saveExpense = useCallback(() => {
     if (!receipt || !group) return;
@@ -653,8 +700,8 @@ export default function ReceiptReviewScreen() {
        return { item, amount };
      });
      const discountTotal = manualDiscountAmount ?? 0;
-      const taxTotal = taxAmount;
-      const tipTotal = tipAmount;
+      const taxTotal = effectiveTax;
+      const tipTotal = effectiveTip;
       const editedTotal = Number(totalText.replace(",", "."));
       const total = Number.isFinite(editedTotal) && editedTotal > 0
         ? roundMoney(editedTotal)
@@ -709,7 +756,7 @@ export default function ReceiptReviewScreen() {
       ? Object.fromEntries(breakdownEntries.map(([key, value]) => [key, Math.round(value * 100) / 100]))
       : undefined;
     setSaving(true);
-    addExpense({
+    const expenseData: Parameters<typeof addExpense>[0] = {
       groupId,
       description: merchant.trim() || "Receipt",
       amount: total,
@@ -720,11 +767,26 @@ export default function ReceiptReviewScreen() {
       category: expenseCategory,
       ...(categoryBreakdown ? { categoryBreakdown } : {}),
       receiptId: receipt.id,
-    });
+    };
+    // Saving the same receipt again updates its expense instead of adding a second one.
+    const linkedExpense = expenses.find((expense) => expense.receiptId === receipt.id);
+    recentlySavedReceipts.set(receipt.id, Date.now());
+    savedHereRef.current = true;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    // Close first; the save runs a moment later so the screen never waits on it.
     router.back();
+    setTimeout(() => {
+      if (linkedExpense) updateExpense(linkedExpense.id, expenseData);
+      else addExpense(expenseData);
+    }, 60);
   }, [
     addExpense,
+    updateExpense,
+    expenses,
+    effectiveTax,
+    effectiveTip,
+    manualDiscountAmount,
+    discountText,
     group,
     groupId,
     itemDrafts,
@@ -1194,9 +1256,9 @@ export default function ReceiptReviewScreen() {
           {(() => {
             const cur = receipt.currency ?? group?.currency ?? "USD";
             const cells = [
-              { key: "discount" as const, label: "Discount", amount: manualDiscountAmount ?? 0, color: colors.danger },
-              { key: "tip" as const, label: "Tip", amount: tipAmount, color: colors.text },
-              { key: "tax" as const, label: "VAT", amount: taxAmount, color: colors.text },
+              { key: "discount" as const, label: "Discount", amount: manualDiscountAmount ?? 0, color: colors.danger, included: false },
+              { key: "tip" as const, label: "Tip", amount: tipAmount, color: colors.text, included: extrasIncluded.tip },
+              { key: "tax" as const, label: "VAT", amount: taxAmount, color: colors.text, included: extrasIncluded.tax },
             ];
             const field = adjustField;
             const adj = field === "discount"
@@ -1230,6 +1292,9 @@ export default function ReceiptReviewScreen() {
                       <Text style={{ fontSize: 14, fontFamily: "Inter_600SemiBold", color: cell.amount > 0 ? cell.color : colors.primary, fontVariant: ["tabular-nums"] }}>
                         {cell.amount > 0 ? `${cell.key === "discount" ? "−" : ""}${formatAmount(cell.amount, cur)}` : "Add"}
                       </Text>
+                      {cell.included && cell.amount > 0 ? (
+                        <Text style={{ fontSize: 10, fontFamily: "Inter_500Medium", color: colors.textSecondary }}>Included in prices</Text>
+                      ) : null}
                     </Pressable>
                   ))}
                 </View>
@@ -1278,7 +1343,12 @@ export default function ReceiptReviewScreen() {
                 Missing values stay blank until you confirm them.
               </Text>
             )}
-            {receipt.reconciliationWarnings.map((warning) => (
+            {(extrasIncluded.tax || extrasIncluded.tip) && reviewStatus.label === "Balanced" ? (
+              <Text style={[styles.reconciliationText, { color: colors.textSecondary }]}>
+                {[extrasIncluded.tax ? `VAT ${formatAmount(taxAmount, receipt.currency ?? group?.currency ?? "USD")}` : null, extrasIncluded.tip ? `tip ${formatAmount(tipAmount, receipt.currency ?? group?.currency ?? "USD")}` : null].filter(Boolean).join(" and ")} already in the item prices, so not added again.
+              </Text>
+            ) : null}
+            {reviewStatus.label !== "Balanced" && receipt.reconciliationWarnings.map((warning) => (
               <Text key={warning} style={[styles.reconciliationText, { color: colors.warning }]}>• {warning}</Text>
             ))}
           </View>
@@ -1304,7 +1374,7 @@ export default function ReceiptReviewScreen() {
               ))
             )}
              <Text style={[styles.taxNote, { color: colors.textTertiary }]}>
-               Discount, tip, and VAT are allocated proportionally when the expense is saved.
+               Discount, tip and VAT added on top are shared in proportion to each person's items. Amounts marked "Included in prices" are not added again.
             </Text>
           </View>
         </ScrollView>
