@@ -1348,6 +1348,25 @@ export default function ReceiptReviewScreen() {
                 {[extrasIncluded.tax ? `VAT ${formatAmount(taxAmount, receipt.currency ?? group?.currency ?? "USD")}` : null, extrasIncluded.tip ? `tip ${formatAmount(tipAmount, receipt.currency ?? group?.currency ?? "USD")}` : null].filter(Boolean).join(" and ")} already in the item prices, so not added again.
               </Text>
             ) : null}
+            {(() => {
+              // Show the sum behind "Balanced" when something was added on top.
+              const discount = manualDiscountAmount ?? 0;
+              if (reviewStatus.label !== "Balanced" || (discount === 0 && effectiveTax === 0 && effectiveTip === 0)) return null;
+              const itemsSum = roundMoney(receipt.items.reduce((sum, item) => {
+                const amount = numberOrNull(itemDrafts[item.id]?.amount ?? (item.amount == null ? "" : String(item.amount)), true);
+                return sum + (amount ?? 0);
+              }, 0));
+              const parts = [itemsSum.toFixed(2)];
+              if (discount !== 0) parts.push(`− ${Math.abs(discount).toFixed(2)}`);
+              if (effectiveTax !== 0) parts.push(`+ ${effectiveTax.toFixed(2)}`);
+              if (effectiveTip !== 0) parts.push(`+ ${effectiveTip.toFixed(2)}`);
+              const total = roundMoney(itemsSum + discount + effectiveTax + effectiveTip);
+              return (
+                <Text style={[styles.reconciliationText, { color: colors.textSecondary, fontVariant: ["tabular-nums"] }]}>
+                  {parts.join(" ")} = {total.toFixed(2)}
+                </Text>
+              );
+            })()}
             {reviewStatus.label !== "Balanced" && receipt.reconciliationWarnings.map((warning) => (
               <Text key={warning} style={[styles.reconciliationText, { color: colors.warning }]}>• {warning}</Text>
             ))}
