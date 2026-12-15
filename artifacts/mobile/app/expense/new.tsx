@@ -506,6 +506,7 @@ export default function NewExpenseScreen() {
     setIntervalError(false);
     setSaving(true);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    const commit = () => {
     if (isRecurringEditing && existingRecurring) {
       const timeZone = existingRecurring.timeZone ?? getDeviceTimeZone();
       updateRecurringExpense(existingRecurring.id, {
@@ -574,7 +575,11 @@ export default function NewExpenseScreen() {
         });
       }
     }
+    };
+    // Close the form first; the save runs a moment later so the form never
+    // waits for the whole app to update.
     router.back();
+    setTimeout(commit, 60);
   }
 
   if (!group) {
