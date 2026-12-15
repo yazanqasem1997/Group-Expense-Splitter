@@ -9,6 +9,29 @@ import { setAuthTokenGetter } from "@workspace/api-client-react";
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { AppState, AppStateStatus } from "react-native";
 
+// Saving to the phone turns a lot of data into text, which blocks the screen for a
+// moment. Do it shortly after the tap so forms can close first, and keep only the
+// newest copy for each key. Anything still waiting is written as soon as the app
+// goes to the background.
+const pendingWrites = new Map<string, () => string>();
+let pendingWritesTimer: ReturnType<typeof setTimeout> | null = null;
+const flushPendingWrites = () => {
+  if (pendingWritesTimer) { clearTimeout(pendingWritesTimer); pendingWritesTimer = null; }
+  const jobs = [...pendingWrites.entries()];
+  pendingWrites.clear();
+  jobs.forEach(([key, serialize], i) => {
+    setTimeout(() => {
+      try { AsyncStorage.setItem(key, serialize()).catch(() => {}); } catch {}
+    }, i * 40);
+  });
+};
+const persistLater = (key: string, serialize: () => string) => {
+  pendingWrites.set(key, serialize);
+  if (pendingWritesTimer) return;
+  pendingWritesTimer = setTimeout(flushPendingWrites, 600);
+};
+DPAppState.addEventListener("change", (state) => { if (state !== "active") flushPendingWrites(); });
+
 // InteractionManager is deprecated in React Native 0.88; a zero-delay timeout does the same job here.
 const runAfterInteractions = (task: () => void) => {
   const id = setTimeout(task, 0);
@@ -542,9 +565,7 @@ const DIRECT_PAYMENTS_STORAGE_KEY = "@spliteasy_direct_payments";
  * edit sheet can close and the keyboard/touch system can respond immediately.
  */
 function persistDirectPayments(payments: DirectPayment[]) {
-  runAfterInteractions(() => {
-    AsyncStorage.setItem(DIRECT_PAYMENTS_STORAGE_KEY, JSON.stringify(payments)).catch(() => {});
-  });
+  persistLater(DIRECT_PAYMENTS_STORAGE_KEY, () => JSON.stringify(payments));
 }
 
 export interface Group {
@@ -1753,7 +1774,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const entry: AppNotification = { ...notif, id: genId(), createdAt: new Date().toISOString(), read: false };
     setNotifications(prev => {
       const updated = [entry, ...prev];
-      AsyncStorage.setItem(NOTIFICATIONS_KEY, JSON.stringify(updated)).catch(() => {});
+      persistLater(NOTIFICATIONS_KEY, () => JSON.stringify(updated));
       return updated;
     });
   }, []);
@@ -1860,7 +1881,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // and preserve per-entry read state, while filtering out dismissed IDs.
     setNotifications(prev => {
       const merged = mergeNotifications(mapped.notifications, prev);
-      AsyncStorage.setItem(NOTIFICATIONS_KEY, JSON.stringify(merged)).catch(() => {});
+      persistLater(NOTIFICATIONS_KEY, () => JSON.stringify(merged));
       return merged;
     });
     setMemberKeyMap(mapped.memberKeyMap);
@@ -1869,7 +1890,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setDefaultCurrencyState(prev => prev || (mapped.defaultCurrency as Currency));
     // Group messages are not part of the bootstrap payload; they remain managed
     // by the local MESSAGES_KEY cache, so we don't overwrite them here.
-    AsyncStorage.setItem(SERVER_CACHE_KEY, JSON.stringify({ ...mapped, expenses: mergedExpenses, groupMessages: undefined })).catch(() => {});
+    persistLater(SERVER_CACHE_KEY, () => JSON.stringify({ ...mapped, expenses: mergedExpenses, groupMessages: undefined }));
   }, [mergeNotifications, playSettled]);
 
   /**
@@ -2175,9 +2196,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ) => {
       try {
         const s = stateRef.current;
-        await AsyncStorage.setItem(
-          SERVER_CACHE_KEY,
-          JSON.stringify({
+        const snapshot = {
             currentUser,
             members: updatedMembers,
             groups: updatedGroups,
@@ -2188,8 +2207,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             notifications: s.notifications,
             notifPrefs,
             defaultCurrency,
-          })
-        );
+        };
+        persistLater(SERVER_CACHE_KEY, () => JSON.stringify(snapshot));
       } catch (e) {}
     },
     [currentUser, notifPrefs, defaultCurrency]
@@ -2214,6 +2233,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Offline queue: changes made with no connection are kept and sent later,
   // instead of being rolled back.
   const pendingSyncRef = useRef<Array<RecordedOp | (() => Promise<unknown>)>>([]);
+  // Changes waiting in the sync chain. After a success we only reload from the
+  // server once the last one is done, so adding a payment and its recurring
+  // schedule together reloads once, not twice.
+  const syncQueuedRef = useRef(0);
   const OFFLINE_QUEUE_KEY = "offlineQueue:v1";
   const persistQueue = useCallback(() => {
     const ops = pendingSyncRef.current.filter((x): x is RecordedOp => typeof x !== "function");
@@ -2236,7 +2259,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       // One change at a time, in the order the user made them (e.g. a new group
       // reaches the server before the first expense in it).
+      syncQueuedRef.current += 1;
       const run = async () => {
+        syncQueuedRef.current -= 1;
         mutationsInFlightRef.current += 1;
         mutationEpochRef.current += 1;
         let failure: { e: unknown } | null = null;
@@ -2249,7 +2274,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
         if (!failure) {
           setSyncStatus('ok');
-          await refreshFromServer();
+          if (syncQueuedRef.current === 0) await refreshFromServer();
           return;
         }
         {
@@ -2367,7 +2392,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const saveRecurring = useCallback(async (items: RecurringExpense[]) => {
-    try { await AsyncStorage.setItem(RECURRING_KEY, JSON.stringify(items)); } catch {}
+    persistLater(RECURRING_KEY, () => JSON.stringify(items));
   }, []);
 
   const updateCurrentUser = useCallback(
@@ -3039,7 +3064,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
       setDirectPayments(prev => {
         const updated = [newPayment, ...prev];
-        AsyncStorage.setItem("@spliteasy_direct_payments", JSON.stringify(updated)).catch(() => {});
+        persistLater(DIRECT_PAYMENTS_STORAGE_KEY, () => JSON.stringify(updated));
         return updated;
       });
       const other = members.find(member => member.id === (payment.fromId === currentUser.id ? payment.toId : payment.fromId));
@@ -3104,7 +3129,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       setDirectPayments(prev => {
         const updated = [...samples, ...prev];
-        AsyncStorage.setItem("@spliteasy_direct_payments", JSON.stringify(updated)).catch(() => {});
+        persistLater(DIRECT_PAYMENTS_STORAGE_KEY, () => JSON.stringify(updated));
         return updated;
       });
     },
@@ -3236,7 +3261,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const target = directPayments.find(payment => payment.id === id);
       setDirectPayments(prev => {
         const updated = prev.filter(p => p.id !== id);
-        AsyncStorage.setItem("@spliteasy_direct_payments", JSON.stringify(updated)).catch(() => {});
+        persistLater(DIRECT_PAYMENTS_STORAGE_KEY, () => JSON.stringify(updated));
         return updated;
       });
       if (!quiet) pushNotif({
@@ -3692,7 +3717,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const saveNotifications = useCallback(async (notifs: AppNotification[]) => {
-    try { await AsyncStorage.setItem(NOTIFICATIONS_KEY, JSON.stringify(notifs)); } catch {}
+    persistLater(NOTIFICATIONS_KEY, () => JSON.stringify(notifs));
   }, []);
 
   const markAllNotificationsRead = useCallback((silent = false) => {
