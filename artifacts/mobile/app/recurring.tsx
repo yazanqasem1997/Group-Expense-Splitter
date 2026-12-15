@@ -250,6 +250,12 @@ export default function RecurringScreen() {
     const timeZone = existing?.timeZone ?? getDeviceTimeZone();
     const nextDueAt = dateOnlyToInstant(form.nextDueAt, timeZone);
 
+    // Close the sheet first; the save runs a moment later so the sheet never
+    // waits for the whole app to update.
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setShowAddModal(false);
+    setSaving(false);
+    setTimeout(() => {
     if (editId) {
       updateRecurringExpense(editId, {
         description: form.description.trim(),
@@ -298,9 +304,7 @@ export default function RecurringScreen() {
         isActive: true,
       });
     }
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    setShowAddModal(false);
-    setSaving(false);
+    }, 60);
   }
 
   function handleDelete(id: string) {
