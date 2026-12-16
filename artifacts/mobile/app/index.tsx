@@ -12,6 +12,7 @@ import {
   Animated,
   useWindowDimensions,
   Easing,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -42,7 +43,7 @@ function useWarmUpBrowser() {
   }, []);
 }
 
-type Mode = "landing" | "signin" | "signup" | "verify" | "mfa";
+type Mode = "landing" | "signin" | "signup" | "verify" | "mfa" | "forgot" | "reset";
 
 function GoogleIcon() {
   return (
@@ -152,6 +153,19 @@ export default function LandingScreen() {
   const [formError, setFormError] = useState<string | null>(null);
   const [ssoBusy, setSsoBusy] = useState(false);
   const [finalizing, setFinalizing] = useState(false);
+  const scrollRef = useRef<ScrollView>(null);
+  const modeRef = useRef<Mode>("landing");
+  modeRef.current = mode;
+
+  // Keep the form's main button above the keyboard: once the keyboard is up,
+  // scroll the (now shorter) form to the bottom.
+  useEffect(() => {
+    const sub = Keyboard.addListener("keyboardDidShow", () => {
+      if (modeRef.current === "landing") return;
+      requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
+    });
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     if (!authLoaded || isSignedIn) return;
@@ -329,6 +343,54 @@ export default function LandingScreen() {
     }
   }, [signIn, code]);
 
+  // ── Forgot password ───────────────────────────────────────────────────
+  const handleSendResetCode = useCallback(async () => {
+    setFormError(null);
+    try {
+      const { error: createError } = await signIn.create({ identifier: emailAddress.trim() });
+      if (createError) return;
+      const { error } = await signIn.resetPasswordEmailCode.sendCode();
+      if (error) return;
+      setCode("");
+      setPassword("");
+      setMode("reset");
+    } catch {
+      setFormError(GENERIC_ERROR);
+    }
+  }, [signIn, emailAddress]);
+
+  const handleResetPassword = useCallback(async () => {
+    setFormError(null);
+    try {
+      if (signIn.status !== "needs_new_password") {
+        const { error } = await signIn.resetPasswordEmailCode.verifyCode({ code });
+        if (error) return;
+      }
+      const { error } = await signIn.resetPasswordEmailCode.submitPassword({ password });
+      if (error) return;
+      if (signIn.status === "complete") {
+        setFinalizing(true);
+        await signIn.finalize();
+      } else {
+        setFormError(GENERIC_ERROR);
+      }
+    } catch {
+      setFormError(GENERIC_ERROR);
+    } finally {
+      setFinalizing(false);
+    }
+  }, [signIn, code, password]);
+
+  const handleResendResetCode = useCallback(async () => {
+    setFormError(null);
+    try {
+      const { error } = await signIn.resetPasswordEmailCode.sendCode();
+      if (!error) setFormError("We sent you a new code. Please enter the newest one.");
+    } catch {
+      setFormError(GENERIC_ERROR);
+    }
+  }, [signIn]);
+
   // ── Sign up ───────────────────────────────────────────────────────────
   const handleSignUp = useCallback(async () => {
     setFormError(null);
@@ -479,20 +541,20 @@ export default function LandingScreen() {
   }
 
   const emailFieldError =
-    (mode === "signin" ? signInErrors?.fields?.identifier?.message : null) ??
+    (mode === "signin" || mode === "forgot" ? signInErrors?.fields?.identifier?.message : null) ??
     (mode === "signup" ? signUpErrors?.fields?.emailAddress?.message : null);
   const passwordFieldError =
-    (mode === "signin" ? signInErrors?.fields?.password?.message : null) ??
+    (mode === "signin" || mode === "reset" ? signInErrors?.fields?.password?.message : null) ??
     (mode === "signup" ? signUpErrors?.fields?.password?.message : null);
   const codeFieldError =
     mode === "verify"
       ? signUpErrors?.fields?.code?.message
-      : mode === "mfa"
+      : mode === "mfa" || mode === "reset"
         ? signInErrors?.fields?.code?.message
         : null;
   const globalError =
     formError ??
-    (mode === "signin" || mode === "mfa" ? globalErrorFor("signin") : null) ??
+    (mode === "signin" || mode === "mfa" || mode === "forgot" || mode === "reset" ? globalErrorFor("signin") : null) ??
     (mode === "signup" || mode === "verify" ? globalErrorFor("signup") : null);
 
   // ── Render helpers ────────────────────────────────────────────────────
@@ -651,32 +713,54 @@ export default function LandingScreen() {
     const isSignup = mode === "signup";
     const isVerify = mode === "verify";
     const isMfa = mode === "mfa";
+    const isForgot = mode === "forgot";
+    const isReset = mode === "reset";
 
     const title = isSignin
       ? "Welcome back"
       : isSignup
         ? "Create your account"
-        : "Verify your email";
+        : isForgot
+          ? "Reset your password"
+          : isReset
+            ? "Choose a new password"
+            : "Verify your email";
     const subtitle = isSignin
       ? "Sign in to keep splitting expenses"
       : isSignup
         ? "Start splitting expenses with your group"
-        : `We sent a code to ${emailAddress || "your email"}`;
+        : isForgot
+          ? "Enter your email and we'll send you a code"
+          : `We sent a code to ${emailAddress || "your email"}`;
 
     const primaryDisabled =
       busy ||
       ((isSignin || isSignup) && (!emailAddress || !password)) ||
+      (isForgot && !emailAddress) ||
+      (isReset && (!code || !password)) ||
       ((isVerify || isMfa) && !code);
 
     const onPrimary = isSignin
       ? handleSignIn
       : isSignup
         ? handleSignUp
-        : isVerify
-          ? handleVerifySignUp
-          : handleVerifyMfa;
+        : isForgot
+          ? handleSendResetCode
+          : isReset
+            ? handleResetPassword
+            : isVerify
+              ? handleVerifySignUp
+              : handleVerifyMfa;
 
-    const primaryLabel = isSignin ? "Sign in" : isSignup ? "Sign up" : "Verify";
+    const primaryLabel = isSignin
+      ? "Sign in"
+      : isSignup
+        ? "Sign up"
+        : isForgot
+          ? "Send code"
+          : isReset
+            ? "Reset password"
+            : "Verify";
 
     return (
       <Animated.View
@@ -685,7 +769,9 @@ export default function LandingScreen() {
         <View style={styles.formHeaderRow}>
           <Pressable
             hitSlop={12}
-            onPress={() => resetForm(isVerify ? "signup" : isMfa ? "signin" : "landing")}
+            onPress={() =>
+              resetForm(isVerify ? "signup" : isMfa || isForgot ? "signin" : isReset ? "forgot" : "landing")
+            }
             disabled={busy}
             style={styles.backBtn}
            accessibilityRole="button" accessibilityLabel="Back">
@@ -706,6 +792,43 @@ export default function LandingScreen() {
             })}
             {renderField("Password", password, setPassword, {
               placeholder: isSignup ? "Create a password" : "Enter your password",
+              secure: true,
+              error: passwordFieldError,
+            })}
+          </>
+        )}
+
+        {isSignin && (
+          <Pressable
+            onPress={() => resetForm("forgot")}
+            disabled={busy}
+            hitSlop={8}
+            style={styles.forgotBtn}
+            accessibilityRole="button"
+          >
+            <Text style={styles.linkBtnText}>Forgot password?</Text>
+          </Pressable>
+        )}
+
+        {isForgot &&
+          renderField("Email", emailAddress, setEmailAddress, {
+            placeholder: "you@example.com",
+            keyboardType: "email-address",
+            error: emailFieldError,
+            autoFocus: true,
+          })}
+
+        {isReset && (
+          <>
+            {renderField("Verification code", code, setCode, {
+              placeholder: "123456",
+              keyboardType: "numeric",
+              error: codeFieldError,
+              autoFocus: true,
+              oneTimeCode: true,
+            })}
+            {renderField("New password", password, setPassword, {
+              placeholder: "Create a new password",
               secure: true,
               error: passwordFieldError,
             })}
@@ -745,9 +868,9 @@ export default function LandingScreen() {
           )}
         </Pressable>
 
-        {(isVerify || isMfa) && (
+        {(isVerify || isMfa || isReset) && (
           <Pressable
-            onPress={isVerify ? handleResendCode : () => signIn.mfa.sendEmailCode()}
+            onPress={isVerify ? handleResendCode : isReset ? handleResendResetCode : () => signIn.mfa.sendEmailCode()}
             disabled={busy}
             style={styles.linkBtn}
           >
@@ -800,10 +923,12 @@ export default function LandingScreen() {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView
+          ref={scrollRef}
           contentContainerStyle={styles.scrollContent}
           scrollEnabled={mode !== "landing"}
           bounces={mode !== "landing"}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
           showsVerticalScrollIndicator={false}
         >
           <View style={[styles.hero, { paddingTop: insets.top + (mode !== "landing" ? 6 : tiny ? 10 : compact ? 18 : 40) }]}>
@@ -985,6 +1110,7 @@ const styles = StyleSheet.create({
 
   // ── Form ──
   formCard: { paddingHorizontal: 20, paddingTop: 28, gap: 14 },
+  forgotBtn: { alignSelf: "flex-end", marginTop: -6, paddingVertical: 2 },
   formHeaderRow: { flexDirection: "row", alignItems: "center" },
   backBtn: {
     width: 40,
