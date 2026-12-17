@@ -117,6 +117,33 @@ async function withOAuthTimeout<T>(promise: Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * Turn a raw Clerk error into a plain message. Clerk's own wording leaks
+ * internals (e.g. "The verification strategy is not valid for this account",
+ * shown when the email belongs to an Apple/Google account with no password).
+ */
+function friendlyAuthError(err: unknown): string | null {
+  if (!err) return null;
+  const e = err as { code?: string; message?: string; longMessage?: string; errors?: { code?: string }[] };
+  const codes = [e.code, ...(Array.isArray(e.errors) ? e.errors.map((x) => x?.code) : [])]
+    .filter(Boolean)
+    .join(" ");
+  const text = `${codes} ${e.message ?? ""} ${e.longMessage ?? ""}`.toLowerCase();
+  if (text.includes("strategy_for_user_invalid") || text.includes("verification strategy is not valid")) {
+    return "This email is linked to Apple or Google. Go back and use Continue with Apple or Google, or tap \"Forgot password?\" to set a password.";
+  }
+  if (text.includes("form_password_incorrect") || text.includes("password is incorrect")) {
+    return "Incorrect password. Try again, or tap \"Forgot password?\".";
+  }
+  if (text.includes("form_identifier_not_found") || text.includes("couldn't find your account")) {
+    return "No account found with this email.";
+  }
+  if (text.includes("too_many_requests") || text.includes("too many")) {
+    return "Too many attempts. Please wait a minute and try again.";
+  }
+  return e.message ?? null;
+}
+
 function getOAuthErrorMessage(provider: string, error: unknown) {
   const message = error instanceof Error ? error.message.toLowerCase() : "";
   if (
@@ -272,7 +299,7 @@ export default function LandingScreen() {
     (kind: "signin" | "signup"): string | null => {
       const errs = kind === "signin" ? signInErrors : signUpErrors;
       if (!errs) return null;
-      const global = errs.global?.[0]?.message;
+      const global = friendlyAuthError(errs.global?.[0]);
       if (global) return global;
       return null;
     },
@@ -541,10 +568,11 @@ export default function LandingScreen() {
   }
 
   const emailFieldError =
-    (mode === "signin" || mode === "forgot" ? signInErrors?.fields?.identifier?.message : null) ??
+    (mode === "signin" || mode === "forgot" ? friendlyAuthError(signInErrors?.fields?.identifier) : null) ??
     (mode === "signup" ? signUpErrors?.fields?.emailAddress?.message : null);
   const passwordFieldError =
-    (mode === "signin" || mode === "reset" ? signInErrors?.fields?.password?.message : null) ??
+    (mode === "signin" ? friendlyAuthError(signInErrors?.fields?.password) : null) ??
+    (mode === "reset" ? signInErrors?.fields?.password?.message : null) ??
     (mode === "signup" ? signUpErrors?.fields?.password?.message : null);
   const codeFieldError =
     mode === "verify"
