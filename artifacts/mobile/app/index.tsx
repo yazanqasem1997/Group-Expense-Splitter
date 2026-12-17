@@ -1,6 +1,6 @@
 import { Feather } from "@expo/vector-icons";
 import { FontAwesome } from "@expo/vector-icons";
-import { useAuth, useSignIn, useSignUp, useSSO } from "@clerk/expo";
+import { useAuth, useClerk, useSignIn, useSignUp, useSSO } from "@clerk/expo";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import * as AuthSession from "expo-auth-session";
 import { Redirect, router } from "expo-router";
@@ -130,7 +130,7 @@ function friendlyAuthError(err: unknown): string | null {
     .join(" ");
   const text = `${codes} ${e.message ?? ""} ${e.longMessage ?? ""}`.toLowerCase();
   if (text.includes("strategy_for_user_invalid") || text.includes("verification strategy is not valid")) {
-    return "This email is linked to Apple or Google. Go back and use Continue with Apple or Google, or tap \"Forgot password?\" to set a password.";
+    return "This email is linked to Apple or Google and has no password yet. Tap \"Forgot password?\" to get a code by email and set one.";
   }
   if (text.includes("form_password_incorrect") || text.includes("password is incorrect")) {
     return "Incorrect password. Try again, or tap \"Forgot password?\".";
@@ -171,6 +171,7 @@ export default function LandingScreen() {
   const { signIn, errors: signInErrors, fetchStatus: signInFetch } = useSignIn();
   const { signUp, errors: signUpErrors, fetchStatus: signUpFetch } = useSignUp();
   const { startSSOFlow } = useSSO();
+  const clerk = useClerk();
 
   const [mode, setMode] = useState<Mode>("landing");
   const [emailAddress, setEmailAddress] = useState("");
@@ -180,6 +181,10 @@ export default function LandingScreen() {
   const [formError, setFormError] = useState<string | null>(null);
   const [ssoBusy, setSsoBusy] = useState(false);
   const [finalizing, setFinalizing] = useState(false);
+  // Apple/Google accounts have no password, so Clerk offers no reset-password
+  // code for them. They get a sign-in code instead; the new password is set
+  // on the account right after the code signs them in.
+  const [resetViaSignInCode, setResetViaSignInCode] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
   const modeRef = useRef<Mode>("landing");
   modeRef.current = mode;
@@ -376,8 +381,22 @@ export default function LandingScreen() {
     try {
       const { error: createError } = await signIn.create({ identifier: emailAddress.trim() });
       if (createError) return;
-      const { error } = await signIn.resetPasswordEmailCode.sendCode();
-      if (error) return;
+      const canReset = signIn.supportedFirstFactors?.some(
+        (f) => f.strategy === "reset_password_email_code",
+      );
+      const canEmailCode = signIn.supportedFirstFactors?.some((f) => f.strategy === "email_code");
+      if (canReset) {
+        const { error } = await signIn.resetPasswordEmailCode.sendCode();
+        if (error) return;
+        setResetViaSignInCode(false);
+      } else if (canEmailCode) {
+        const { error } = await signIn.emailCode.sendCode();
+        if (error) return;
+        setResetViaSignInCode(true);
+      } else {
+        setFormError("We can't reset the password for this account. Please sign in with Apple or Google.");
+        return;
+      }
       setCode("");
       setPassword("");
       setMode("reset");
@@ -389,6 +408,23 @@ export default function LandingScreen() {
   const handleResetPassword = useCallback(async () => {
     setFormError(null);
     try {
+      if (resetViaSignInCode) {
+        const { error } = await signIn.emailCode.verifyCode({ code });
+        if (error) return;
+        if (signIn.status !== "complete") {
+          setFormError(GENERIC_ERROR);
+          return;
+        }
+        setFinalizing(true);
+        await signIn.finalize();
+        try {
+          // Account had no password: set the one they just chose.
+          await clerk.user?.updatePassword({ newPassword: password });
+        } catch {
+          // Signed in either way; they can still use Apple/Google or reset again.
+        }
+        return;
+      }
       if (signIn.status !== "needs_new_password") {
         const { error } = await signIn.resetPasswordEmailCode.verifyCode({ code });
         if (error) return;
@@ -406,17 +442,19 @@ export default function LandingScreen() {
     } finally {
       setFinalizing(false);
     }
-  }, [signIn, code, password]);
+  }, [signIn, code, password, resetViaSignInCode, clerk]);
 
   const handleResendResetCode = useCallback(async () => {
     setFormError(null);
     try {
-      const { error } = await signIn.resetPasswordEmailCode.sendCode();
+      const { error } = resetViaSignInCode
+        ? await signIn.emailCode.sendCode()
+        : await signIn.resetPasswordEmailCode.sendCode();
       if (!error) setFormError("We sent you a new code. Please enter the newest one.");
     } catch {
       setFormError(GENERIC_ERROR);
     }
-  }, [signIn]);
+  }, [signIn, resetViaSignInCode]);
 
   // ── Sign up ───────────────────────────────────────────────────────────
   const handleSignUp = useCallback(async () => {
